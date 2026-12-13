@@ -17,6 +17,11 @@ export async function communication(c,p){
   await c.locator('.messages audio[src]').waitFor()
   await job(p).getByText('Chat & voice').click()
   await p.locator('.messages audio[src]').waitFor()
+  for(const side of [p,c]){
+    await side.locator('#thread input').fill('oiuyytrrew')
+    await side.locator('#thread button[type=submit]').click()
+    await side.locator('#thread .error').filter({hasText:'Phone numbers'}).waitFor()
+  }
   await act(p,'close');await act(c,'close')
   await job(c).getByText('Call in app').click()
   await p.locator('[data-phone=answer]').click()
@@ -38,7 +43,7 @@ export async function communication(c,p){
   await submit('cancel-job')
   await c.getByText(/Travel status changed/).waitFor()
   assert.match(await c.locator('#cancel-job').innerText(),/3,150/)
-  await submit('cancel-job');await act(c,'past')
+  await submit('cancel-job');if(await c.locator('[data-act=past]').count())await act(c,'past')
   assert.match(await job(c).innerText(),/3,150.*9,450/)
   await job(p).getByText('Cancelled').waitFor()
   assert.equal(await job(p).locator('.contact').count(),0)

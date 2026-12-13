@@ -1,4 +1,6 @@
-import { paired, startPair, type Job } from './model.ts'
+import { locate } from './location.ts'
+import { containsPhone, contactWarning } from './contact.ts'
+import { paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
 import { leavePair, pairing, sendPair } from './pair.ts'
 import { receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
@@ -7,12 +9,33 @@ import { current, migrate, reloadStore, expired, archived, canContact, canAccept
 import { ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
 
 import { quote, durationText, expiration, refundFor } from './pricing.ts'
-import { refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
+import { previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
 import { callJob, validateCall, endCall } from './calls.ts'
 const root=document.querySelector<HTMLElement>('#app')!
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const toast=document.querySelector<HTMLElement>('#toast')!
 let hideToast=0
+let postDraft:HTMLFormElement|undefined
+const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+function showOffers(){
+  const slides=root.querySelector<HTMLElement>('.slides')
+  if(!slides)return
+  slides.scrollLeft=ui.offer*slides.clientWidth
+  slides.onscroll=()=>{
+    ui.offer=slides.scrollLeft>=slides.clientWidth/2?1:0
+    root.querySelectorAll('.promo .dots button').forEach((b,i)=>b.classList.toggle('on',ui.offer===i))
+  }
+}
+function requestTab(show:boolean){
+  if(ui.page==='post'&&show===ui.requests&&!ui.posted)return
+  const form=root.querySelector<HTMLFormElement>('#post')
+  if(form&&(mediaPending(form)||form.dataset.pending))return flash('Finish recording or preparing the photo first.')
+  if(ui.page==='post'&&form&&show)postDraft=form
+  ui.requests=show
+  ui.page='post'
+  ui.posted=''
+  render()
+}
 function flash(message:string){
   clearTimeout(hideToast)
   toast.textContent=message
@@ -32,6 +55,13 @@ function render(preserve=false,message=''){
   stopRecording()
   pruneExpired()
   root.innerHTML=view()
+  showOffers()
+  if(ui.page!=='post')postDraft=undefined
+  if(ui.page==='post'&&!ui.requests&&postDraft){
+    root.querySelector('#post')?.replaceWith(postDraft)
+    for(const kind of ['voice','photo'] as const)if(draft(postDraft)[kind])previewDraft(postDraft,kind)
+    postDraft=undefined
+  }
   refreshMedia()
   updateClock()
   updatePrice(root.querySelector('#post'))
@@ -65,7 +95,7 @@ function start(user?:Account){
   endCall()
   db.session=user?.id||''
   migrate()
-  Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,query:'',category:'',offer:0,posted:'',dashboardTab:'nearby',past:false,trade:'plumber'})
+  Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,query:'',category:'',offer:0,requests:false,posted:'',dashboardTab:'nearby',past:false,trade:'plumber'})
   render()
 }
 function back(){
@@ -96,21 +126,44 @@ function handle(action:string,el:HTMLElement){
     case 'toggle-auth':ui.signup=!ui.signup;break
     case 'demo':return start(preview(ui.role))
     case 'logout':return start()
-    case 'erase':{
-      const old=db.jobs.slice()
-      removeAccount(u)
-      deleteMedia(old.filter(j=>!db.jobs.includes(j)))
-      return start()
+    case 'confirm-delete':{
+      const form=el.closest('form')!
+      const why=form.querySelector('textarea')!
+      if(!why.value.trim()){why.setCustomValidity('Please enter a reason.');why.reportValidity();why.oninput=()=>why.setCustomValidity('');return}
+      why.readOnly=true
+      el.hidden=true
+      form.querySelector('section')!.hidden=false
+      const input=form.querySelector('input')!
+      input.disabled=false
+      input.focus()
+      return
+    }
+    case 'locate':return locate(el as HTMLButtonElement)
+    case 'new-request':return requestTab(false)
+    case 'requests':return requestTab(true)
+    case 'bid':case 'choose':{
+      ui.target=value
+      const j=getJob()
+      if(!j||!canQuote(j))return render(true,'Request no longer available')
+      if(cmd==='bid'&&canAccept(j,u)&&u.online)return modal('bid')
+      ui.bid=action.split(':')[2]
+      if(cmd==='choose'&&j.owner===u.id&&j.quotes?.some(b=>b.id===ui.bid))return modal('choose')
+      return
     }
     case 'back':return back()
     case 'close':return closeSheet()
     case 'tab':case 'page':
-      if(ui.page!==value){ui.trade='plumber';ui.posted='';ui.past=false}
+      if(ui.page===value)return
+      ui.trade='plumber';ui.posted='';ui.past=false;ui.requests=false
       ui.page=value;break
     case 'modal':if(!activeAuth)modal(value);return
     case 'city':u.city=locations[Number(value)];ui.category='';ui.query='';break
-    case 'offer':ui.offer=Number(value);return render(true)
-    case 'request':ui.page='post';ui.posted='';ui.trade=ui.category||'plumber';break
+    case 'offer':{
+      const slides=root.querySelector<HTMLElement>('.slides')!
+      slides.scrollTo({left:Number(value)*slides.clientWidth,behavior:reduceMotion()?'instant':'smooth'})
+      return
+    }
+    case 'request':ui.page='post';ui.requests=false;ui.posted='';ui.trade=ui.category||'plumber';break
     case 'category':ui.category=ui.category===value?'':value;return render(true)
     case 'clear':ui.query='';ui.category='';return render(true)
     case 'provider':
@@ -153,7 +206,7 @@ function handle(action:string,el:HTMLElement){
       const job=db.jobs.find(j=>j.id===value)
       if(!job||archived(job)||expired(job))return render(true,'Request no longer available')
       if(cmd==='accept'){
-        if(!canAccept(job,u)||!u.online)return
+        if(!canAccept(job,u)||!u.online||canQuote(job))return
         job.assigned=u.id
         ui.dashboardTab='mine'
       }else{
@@ -235,16 +288,46 @@ document.addEventListener('submit',async e=>{
     return
   }
   const u=current(), p=selected()
+  if(form.id==='delete-account'){
+    if(ui.page!=='delete'||!value('reason')||data.get('confirmation')!=='delete')return error('Type delete exactly to continue.')
+    const old=db.jobs.slice()
+    removeAccount(u)
+    deleteMedia(old.filter(j=>!db.jobs.includes(j)))
+    return start()
+  }
+  if(form.id==='bid'){
+    const j=getJob()
+    if(!j)return render(true,'Request no longer available')
+    const bid=addBid(j,u,Number(value('rate')))
+    if(!bid)return error('Check your price. This request may already have a quote from you or be closed.')
+    sendPair('bid',j.id,{id:bid.id,rate:bid.rate})
+    const customer=db.users.find(a=>a.id===j.owner)
+    if(customer)notify(customer,'New quote',j.title+' · '+formatPrice(bid.total))
+    return render(true,'Quote sent')
+  }
+  if(form.id==='choose'){
+    const j=getJob()
+    if(!j||j.owner!==u.id||!selectBid(j,ui.bid))return render(true,'This quote is no longer available.')
+    sendPair('choose',j.id,ui.bid)
+    const provider=db.users.find(a=>a.id===j.assigned)
+    if(provider)notify(provider,'Quote selected',j.title)
+    return render(true,'Provider confirmed')
+  }
   if(form.id==='chat'){
     const messages=u.chats[p.id]??=[]
+    if(containsPhone(value('message'),messages.filter(m=>m.mine).map(m=>m.text)))return error(contactWarning)
     messages.push({mine:true,text:value('message')},{mine:false,text:messages.length?'Please pick an available date and time using the booking button.':'Thanks! I can check that for you. When would you like me to come?'})
     if(!save())flash('Unable to save chat')
     modal('chat');sheet.querySelector('input')?.focus()
   }
+  if(form.id==='set-location'){
+    Object.assign(u,{city:value('city'),address:value('address')})
+    ui.query='';ui.category=''
+    return render(false,'Location updated')
+  }
   if(form.id==='edit'){
     if(value('phone')&&!phoneValid(value('phone')))return error('Enter a valid phone number.')
-    if(!locations.includes(value('city')))return error('Choose your location.')
-    Object.assign(u,{name:value('name'),phone:value('phone'),email:value('email'),address:value('address'),city:value('city')})
+    Object.assign(u,{portrait:value('portrait'),name:value('name'),phone:value('phone'),email:value('email'),address:value('address'),city:value('city')})
     return render(false,'Profile updated')
   }
   if(form.id==='cancel-job'){
@@ -264,6 +347,7 @@ document.addEventListener('submit',async e=>{
   if(form.id==='thread'){
     const j=getJob(),text=value('message')
     if(!canContact(j)||!j)return render(true,'This chat has closed.')
+    if(containsPhone(text,(j.messages||[]).filter(m=>m.sender===u.id).map(m=>m.text)))return error(contactWarning)
     if(!text&&!draft(form).voice)return error('Type a message or record a voice note.')
     form.dataset.pending='yes'
     try{
@@ -296,7 +380,14 @@ document.addEventListener('submit',async e=>{
         address:value('address'),budget:cost?.total||0,date:value('date'),schedule:cost?.schedule,
         phone:value('phone'),urgent,expiresAt,...files})
       if(!save()){const removed=db.jobs.shift()!;deleteMedia([removed]);return error('Not enough storage to save the booking.')}
-      sendPair('post',id,db.jobs[0])
+      const job=db.jobs[0]
+      if(!direct&&!paired&&u.id==='customer'){
+        const tester=account('provider','Demo provider','',true)
+        const rate=job.schedule?.rate||500
+        addBid(job,tester,rate,uid(),'Anil K.')
+        addBid(job,tester,Math.ceil(rate*1.1),uid(),'Sara M.')
+      }
+      sendPair('post',id,{...job,phone:''})
       if(direct){
         notify(u,'Booking requested',p.name+' · '+displayDate(value('date'))+' at '+value('time'))
         ui.page='bookings';ui.past=false;render(false,'Waiting for provider acceptance')
@@ -327,6 +418,12 @@ document.addEventListener('input',e=>{
     sheet.querySelector<HTMLElement>('#no-service')!.hidden=items.some(o=>!o.hidden)
   }
   const form=input.form
+  if(form?.id==='bid'){
+    const price=Number(input.value),minutes=getJob()?.schedule?.minutes??60
+    form.querySelector('output')!.textContent=input.validity.valid&&price>0?
+      'Total quote · '+formatPrice(Math.round(Math.round(price*100)*minutes/60)/100):'Enter a valid price.'
+    return
+  }
   if(!form||!['post','book'].includes(form.id))return
   if(input.name==='budget')input.dataset.edited='yes'
   if(input.name==='date'){
@@ -391,34 +488,55 @@ function updateSession(){
     return
   }
   if(ui.modal||root.querySelector('form'))return
-  if(ui.page==='bookings'||ui.page==='detail'||current().role==='provider')render(true)
+  if(ui.page==='bookings'||ui.page==='detail'||ui.requests||current().role==='provider')render(true)
 }
-let touch:{x:number,y:number,area:string}|undefined
+type Drag={x:number,y:number,start:number,area:string,panel:HTMLElement,offset:number}
+let touch:Drag|undefined
+function settle(t:Drag){
+  t.panel.style.transform=''
+  if(t.offset&&!reduceMotion())t.panel.animate([{transform:'translate3d('+t.offset+'px,0,0)'},{transform:'none'}],{duration:180,easing:'ease-out'})
+}
 document.addEventListener('touchstart',e=>{
+  if(touch)settle(touch)
   touch=undefined
   if(e.touches.length!==1)return
-  const target=e.target as Element, t=e.touches[0]
-  if(target.closest('input,textarea,select,audio,.rail,#call,form'))return
+  const target=e.target as Element,t=e.touches[0]
+  if(target.closest('input,textarea,select,audio,.rail,.promo,#call,.upload,nav'))return
   const area=sheet.open?(target.closest('.sheet-head')?'sheet':''):
-    target.closest('.offer')?'offer':ui.page==='intro'?'intro':ui.page==='bookings'?'bookings':
+    ui.page==='intro'?'intro':ui.page==='bookings'?'bookings':ui.page==='post'?'post':
     current()?.role==='provider'&&ui.page==='home'?'jobs':ui.page==='detail'?'detail':''
-  if(area)touch={x:t.clientX,y:t.clientY,area}
+  const panel=sheet.open?sheet:root.querySelector<HTMLElement>('main')!
+  if(area)touch={x:t.clientX,y:t.clientY,start:e.timeStamp,area,panel,offset:0}
 },{passive:true})
-document.addEventListener('touchcancel',()=>touch=undefined)
+document.addEventListener('touchmove',e=>{
+  if(!touch||!e.touches.length)return
+  const t=touch,dx=e.touches[0].clientX-t.x,dy=e.touches[0].clientY-t.y
+  if(t.area==='sheet'||reduceMotion())return
+  if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>8){settle(t);touch=undefined;return}
+  if(Math.abs(dx)<8&&!t.offset)return
+  t.offset=Math.min(70,Math.max(-70,dx*0.38))
+  t.panel.style.transform='translate3d('+t.offset+'px,0,0)'
+},{passive:true})
+document.addEventListener('touchcancel',()=>{if(touch)settle(touch);touch=undefined})
 document.addEventListener('touchend',e=>{
   if(!touch||!e.changedTouches.length)return
-  const {x,y,area}=touch
+  const t=touch,{x,y,area}=t
   touch=undefined
+  if(!t.panel.isConnected)return
   const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y
-  if(area==='sheet'&&dy>65&&Math.abs(dx)<dy/2)return closeSheet()
-  if(Math.abs(dx)<44||Math.abs(dx)<Math.abs(dy)*1.6)return
-  if(area==='offer')ui.offer=1-ui.offer
-  else if(area==='intro')ui.step=Math.max(0,Math.min(2,ui.step+(dx<0?1:-1)))
+  if(area==='sheet'&&dy>60&&Math.abs(dx)<dy/2)return closeSheet()
+  if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
+  if(area==='intro')ui.step=Math.max(0,Math.min(2,ui.step+(dx<0?1:-1)))
   else if(area==='bookings')ui.past=dx<0
   else if(area==='jobs')ui.dashboardTab=dx<0?'mine':'nearby'
-  else if(area==='detail'&&dx>0)return back()
-  else return
-  render(area==='offer')
+  else if(area!=='post'&&!(area==='detail'&&dx>0))return settle(t)
+  if(area==='post')requestTab(dx<0)
+  else if(area==='detail')back()
+  else render()
+  if(t.panel.isConnected)return settle(t)
+  if(!reduceMotion())root.querySelector('main')?.animate([
+    {transform:'translateX('+(dx<0?13:-13)+'%)',opacity:0.72},{transform:'none',opacity:1}
+  ],{duration:210,easing:'cubic-bezier(.2,.75,.2,1)'})
 },{passive:true})
 
 // Apply only the other role's actions. The paired demo never imports another device's account data.
@@ -450,14 +568,27 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     db.jobs.unshift(item)
   }else{
     if(!job||expired(job)||archived(job))return
-    if(kind==='accept'&&!pro&&!job.assigned)job.assigned='provider'
+    if(kind==='bid'&&!pro&&canQuote(job)){
+      const b=data as {id:string,rate:number}
+      const partner=db.users.find(u=>u.id==='provider')!
+      if(!mediaId(b.id)||!addBid(job,partner,b.rate,b.id))return
+      notify(user,'New quote',job.title)
+      return updateSession()
+    }
+    if(kind==='choose'&&pro&&typeof data==='string'&&selectBid(job,data)){
+      flash('Quote selected · See My jobs')
+      ui.dashboardTab='mine'
+    }
+    else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned)job.assigned='provider'
     else if(kind==='depart'&&!pro&&job.assigned&&!job.departed)job.departed=Date.now()
     else if(kind==='complete'&&!pro&&job.departed)job.completed=today()
     else if(kind==='cancel'&&pro&&clean(data)){
       job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,!!job.departed)}
     }else if(kind==='message'&&canContact(job)){
       const m=data as {text:string,voice?:string}
-      ;(job.messages??=[]).push({sender:pro?'customer':'provider',text:clean(m.text),voice:mediaId(m.voice)})
+      const sender=pro?'customer':'provider', text=clean(m.text)
+      if(containsPhone(text,(job.messages||[]).filter(t=>t.sender===sender).map(t=>t.text)))return
+      ;(job.messages??=[]).push({sender,text,voice:mediaId(m.voice)})
     }else if(kind==='call'&&canContact(job)){
       void receiveSignal(data as Signal)
       return

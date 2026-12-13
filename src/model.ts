@@ -1,7 +1,9 @@
 import { bookings, notifications, locations, providers, type Booking } from './data.ts'
 import { refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
+export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
 export type Job = {
+  quotes?:Bid[],selectedQuote?:string,
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
   customer?:string, providerId?:string, schedule?:Schedule, displayTime?:string,
@@ -10,7 +12,7 @@ export type Job = {
 }
 export type Account = {
   id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
-  city:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
+  city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
 type Database = { users:Account[], session:string, jobs:Job[] }
@@ -89,7 +91,7 @@ export function expired(j:Job,now=Date.now()){
 }
 export function archived(j:Job){return !!(j.completed||j.cancelled)}
 export function providerName(j:Job){
-  return providers.find(p=>p.id===j.providerId)?.name||db.users.find(a=>a.id===j.assigned)?.name||'Service request'
+  return j.quotes?.find(b=>b.id===j.selectedQuote)?.name||providers.find(p=>p.id===j.providerId)?.name||db.users.find(a=>a.id===j.assigned)?.name||'Service request'
 }
 export function canContact(j:Job|undefined){
   return !!(j&&j.assigned&&!archived(j)&&j.owner!=='sample'&&
@@ -98,6 +100,29 @@ export function canContact(j:Job|undefined){
 export function canAccept(j:Job,u:Account){
   return u.role==='provider'&&!archived(j)&&!expired(j)&&!j.assigned&&
     (u.id==='provider'||(!j.providerId&&j.category===u.trade))
+}
+export function canQuote(j:Job){
+  return !j.providerId&&j.owner!=='sample'&&!j.assigned&&!archived(j)&&!expired(j)
+}
+export function addBid(job:Job,user:Account,rate:number,id=uid(),sample=''){
+  if(!canQuote(job)||!canAccept(job,user)||!user.online||!Number.isFinite(rate)||rate<=0||rate>9999999)return
+  const quotes=job.quotes??=[]
+  if(!sample&&quotes.some(b=>!b.sample&&b.provider===user.id))return
+  const total=Math.round(Math.round(rate*100)*(job.schedule?.minutes??60)/60)/100
+  if(total<=0||!Number.isSafeInteger(Math.round(total*100)))return
+  const bid:Bid={id,provider:user.id,name:sample||user.name,rate,total,sample:!!sample}
+  quotes.push(bid)
+  return bid
+}
+export function selectBid(job:Job,id:string){
+  if(!canQuote(job))return false
+  const bid=job.quotes?.find(b=>b.id===id)
+  if(!bid)return false
+  job.selectedQuote=bid.id
+  job.assigned=bid.provider
+  job.budget=bid.total
+  if(job.schedule)job.schedule.rate=bid.rate
+  return true
 }
 export function cancelJob(j:Job,reason:string){
   if(j.owner!==db.session||archived(j)||expired(j)||!reason.trim())return false
@@ -118,7 +143,12 @@ export function preview(role:Role){
 export function removeAccount(u:Account){
   db.users=db.users.filter(x=>x!==u)
   db.jobs=db.jobs.filter(j=>j.owner!==u.id && !(j.assigned===u.id && j.completed))
-  for(const j of db.jobs) if(j.assigned===u.id&&!j.cancelled){delete j.assigned;delete j.departed;delete j.started;delete j.messages}
+  for(const j of db.jobs){
+    if(j.quotes)j.quotes=j.quotes.filter(q=>q.provider!==u.id)
+    if(j.assigned===u.id&&!j.cancelled){
+      delete j.selectedQuote;delete j.assigned;delete j.departed;delete j.started;delete j.messages
+    }
+  }
   db.session=''
 }
 export function notify(user:Account,title:string,body:string){
@@ -146,5 +176,5 @@ export function jobStatus(job:Job){
   if(job.started)return 'In progress'
   if(job.departed)return 'On the way'
   if(job.assigned)return 'Accepted'
-  return job.providerId?'Pending':'Open'
+  return job.providerId?'Pending':job.quotes?.length?'Quoted':'Open'
 }

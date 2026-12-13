@@ -11,7 +11,7 @@ function insert(path,marker,items){
 }
 if(platform==='android'){
   insert('android/app/src/main/AndroidManifest.xml','</manifest>',
-    ['INTERNET','RECORD_AUDIO','MODIFY_AUDIO_SETTINGS'].map(name=>[
+    ['INTERNET','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','RECORD_AUDIO','MODIFY_AUDIO_SETTINGS'].map(name=>[
       'android.permission.'+name,'    <uses-permission android:name="android.permission.'+name+'"/>'
     ]).concat([['android.hardware.microphone','    <uses-feature android:name="android.hardware.microphone" android:required="false"/>']]))
 }else if(platform==='ios'){
@@ -20,6 +20,7 @@ if(platform==='android'){
   const end=xml.lastIndexOf('</dict>')
   if(end<0)throw Error('Unexpected Info.plist')
   const additions=[
+    ['NSLocationWhenInUseUsageDescription','Find the current city and address when you request autofill.'],
     ['NSMicrophoneUsageDescription','Record job descriptions and voice messages, or talk during an accepted booking.'],
     ['NSPhotoLibraryUsageDescription','Choose a photo to attach to your service request.'],
     ['NSLocalNetworkUsageDescription','Connect directly to the other device during a paired demo.']

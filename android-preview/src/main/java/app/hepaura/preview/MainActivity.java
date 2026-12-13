@@ -7,6 +7,12 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.PermissionRequest;
+import android.webkit.GeolocationPermissions;
+import android.location.Geocoder;
+import android.location.Address;
+import java.util.List;
+import java.util.Locale;
+import org.json.JSONObject;
 import android.webkit.ValueCallback;
 import android.view.WindowInsets;
 import android.webkit.WebChromeClient;
@@ -25,7 +31,43 @@ public final class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pendingMic;
     private ValueCallback<Uri[]> photoCallback;
-    private static final int MICROPHONE = 10, PICK_IMAGE = 11;
+    private static final int MICROPHONE = 10, PICK_IMAGE = 11, LOCATION = 12;
+    private GeolocationPermissions.Callback positionCallback;
+    private String positionOrigin;
+
+    private boolean hasLocation() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void resolvePosition(boolean allowed) {
+        if (positionCallback != null) {
+            positionCallback.invoke(positionOrigin, allowed && PAGE.equals(web.getUrl()), false);
+            positionCallback = null;
+        }
+    }
+
+    // The WebView calls this local endpoint on its interceptor thread, never the UI thread.
+    private WebResourceResponse reverseAddress(Uri uri) {
+        JSONObject result = new JSONObject();
+        if (hasLocation() && Geocoder.isPresent()) {
+            try {
+                double lat = Double.parseDouble(uri.getQueryParameter("lat"));
+                double lon = Double.parseDouble(uri.getQueryParameter("lon"));
+                List<Address> matches = new Geocoder(this, Locale.getDefault()).getFromLocation(lat, lon, 1);
+                if (matches != null && !matches.isEmpty()) {
+                    Address address = matches.get(0);
+                    String city = address.getLocality();
+                    if (city == null) city = address.getSubAdminArea();
+                    result.put("city", city);
+                    result.put("state", address.getAdminArea());
+                    result.put("address", address.getAddressLine(0));
+                }
+            } catch (Exception ignored) { /* The form still supports manual entry. */ }
+        }
+        return new WebResourceResponse("application/json", "utf-8", new ByteArrayInputStream(
+            result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
     private static final String ORIGIN = "https://appassets.androidplatform.net";
 
     private boolean trusted(PermissionRequest request) {
@@ -36,6 +78,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
         super.onRequestPermissionsResult(code, names, results);
+        if (code == LOCATION) {
+            resolvePosition(hasLocation());
+            return;
+        }
         if (code != MICROPHONE || pendingMic == null) return;
         PermissionRequest request = pendingMic;
         pendingMic = null;
@@ -63,7 +109,7 @@ public final class MainActivity extends Activity {
                 android.graphics.Insets pad = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 v.setPadding(pad.left, pad.top, pad.right, pad.bottom);
-                return insets;
+                return WindowInsets.CONSUMED;
             });
         }
         web = new WebView(this);
@@ -75,7 +121,23 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setJavaScriptEnabled(true);
+        settings.setGeolocationEnabled(true);
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (!(ORIGIN.equals(origin) || (ORIGIN + "/").equals(origin))
+                        || !PAGE.equals(web.getUrl()) || positionCallback != null) {
+                    cb.invoke(origin, false, false);
+                    return;
+                }
+                positionCallback = cb;
+                positionOrigin = origin;
+                if (hasLocation()) resolvePosition(true);
+                else requestPermissions(new String[]{ Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION }, LOCATION);
+            }
+            @Override public void onGeolocationPermissionsHidePrompt() {
+                positionCallback = null;
+            }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
                                                          FileChooserParams params) {
                 if (!PAGE.equals(view.getUrl())) return false;
@@ -114,6 +176,8 @@ public final class MainActivity extends Activity {
                 return !PAGE.equals(req.getUrl().toString());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                if ((ORIGIN + "/reverse").equals(req.getUrl().buildUpon().clearQuery().build().toString()))
+                    return reverseAddress(req.getUrl());
                 if (PAGE.equals(req.getUrl().toString())) {
                     try {
                         return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html"));
@@ -134,6 +198,7 @@ public final class MainActivity extends Activity {
     @Override public void onDestroy() {
         if (photoCallback != null) photoCallback.onReceiveValue(null);
         if (pendingMic != null) pendingMic.deny();
+        resolvePosition(false);
         web.destroy();
         super.onDestroy();
     }

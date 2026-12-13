@@ -30,7 +30,7 @@ svg{flex-shrink:0;display:block}
 .line{gap:5px}
 .row.top{align-items:flex-start}
 .stack,form{display:flex;flex-direction:column;gap:13px}
-.spaced{padding:20px 20px 26px;gap:23px}
+.spaced{padding:13px 20px 24px;gap:18px}
 .inset{padding:3px 20px 24px}
 .border{border-top:1px solid var(--line);padding-top:12px}
 .center{text-align:center;justify-content:center;margin:15px 0}
@@ -45,7 +45,7 @@ svg{flex-shrink:0;display:block}
 .round{height:43px;width:43px;position:relative;border-radius:50%;border:1px solid var(--line);background:white}
 .round.yellow{background:var(--gold)}
 .round i{position:absolute;top:8px;right:9px;width:8px;height:8px;background:var(--red);border-radius:50%}
-header{position:sticky;z-index:2;top:0;padding:18px 20px 15px;min-height:69px;background:var(--light)}
+header{position:sticky;z-index:2;top:0;padding:12px 20px;min-height:56px;background:var(--light)}
 .intro{display:flex;flex-direction:column;background:var(--navy);color:#fafbfe;padding-top:0}
 .hero{flex:1 0 175px;position:relative;max-height:56%;background:linear-gradient(transparent 74%,var(--navy)),url(onboarding.jpg) 50% 38%/cover}
 .hero strong{position:absolute;left:20px;top:calc(20px + var(--top));padding:7px 13px;border-radius:24px;background:#101a30df}
@@ -85,9 +85,9 @@ textarea{resize:vertical}
 .offer>div:first-child{padding-left:20px;width:58%}
 .offer h2{font-size:20px;line-height:1.2;margin:6px 0}
 .offer p{color:#d9dee7;font-size:12px;max-width:150px;line-height:1.4}
-.offer .dots{position:absolute;right:19px;bottom:13px}
-.offer .dots button{width:9px;background:#ffffffa6}
-.offer .dots .on{width:24px;background:var(--gold)}
+.promo .dots{position:absolute;right:19px;bottom:13px}
+.promo .dots button{width:9px;background:#ffffffa6}
+.promo .dots .on{width:24px;background:var(--gold)}
 .search{flex-direction:row;gap:11px;padding:0 16px;border-radius:24px;background:white;border:1px solid var(--line);color:var(--muted)}
 .search input{background:none;border:0;padding:0;outline:0;flex:1;height:49px;color:var(--navy)}
 .rail{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x proximity;scroll-padding:20px;margin:12px -20px 0;padding:0 20px}
@@ -172,10 +172,10 @@ main,.stack,form,.row>div,.line>div,.pair>*,.card{min-width:0}
 .spaced,.inset,header,footer,dialog{padding-inline:var(--pad)}
 .rail{margin-inline:calc(-1 * var(--pad));padding-inline:var(--pad);scroll-padding:var(--pad);scroll-snap-type:x mandatory}
 .rail:after{content:"";flex:0 0 1px}
-.intro,.offer,.segments,.job,.profileHero,main:has(.segments),main:has(.profileHero){touch-action:pan-y pinch-zoom}
+.intro,.segments,.job,.profileHero,main:has(.segments),main:has(.profileHero){touch-action:pan-y pinch-zoom}
 .dots button{min-width:13px}
-.offer .dots{gap:10px}
-.offer .dots button{min-width:12px}
+.promo .dots{gap:10px}
+.promo .dots button{min-width:12px}
 .offer h2{letter-spacing:-.02em}
 #results .row h2{flex:1}
 nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-inline:5px}
@@ -249,3 +249,35 @@ dialog{overscroll-behavior:contain;max-height:min(90dvh,740px)}
 .connected-bar{display:block;width:100%;padding:10px;background:var(--navy);color:white;font-size:13px}
 #pairing textarea{font:13px monospace;overflow-wrap:anywhere}
 #pairing p{font-size:14px}
+
+/* The Android preview's host has already applied the system and keyboard insets. */
+.native-insets{--top:0px;--safe:0px}
+.native-insets nav{padding-block:9px}
+.location{max-width:calc(100% - 55px)}
+.location>span:last-child{min-width:0;overflow-wrap:anywhere}
+.promo{position:relative;isolation:isolate;border-radius:26px;overflow:hidden}
+.slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:pan-x pan-y pinch-zoom}
+.slides .offer{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;border-radius:0}
+.promo .dots button{transition:width .18s ease,background .18s}
+.profile-link{width:100%;gap:14px;min-height:84px}
+.profile-link strong{flex:1;min-width:0;font-size:18px;overflow-wrap:anywhere}
+.avatar img{height:100%;width:100%;object-fit:cover;border-radius:inherit}
+#edit .upload{flex:1}
+#edit .media-status:empty,.geo-status:empty{display:none}
+.geo{display:grid;gap:5px}
+.geo button{justify-self:start;border-radius:20px;background:var(--pale);padding:10px 14px}
+.geo small{font-size:12px;line-height:1.4}
+.geo-status{color:var(--navy);font-weight:600}
+.geo+label{margin-top:-6px}
+.quick-title{margin-top:24px}
+.post-tabs{margin:0 var(--pad) 14px}
+.bids{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px}
+.bid{display:grid;gap:5px;border-radius:17px;padding:12px;background:var(--light)}
+.bid .badge{justify-self:start}
+.bid .primary{font-size:14px;padding:9px;min-height:40px;margin-top:5px}
+.bid .row{flex-wrap:wrap}
+.job .border strong{max-width:100%;overflow-wrap:anywhere}
+.job .border{flex-wrap:wrap}
+#chat .line input{flex:1}
+@media(max-height:830px){.spaced{gap:15px}.offer{height:143px}.provider{gap:12px}}
+@media(prefers-reduced-motion:reduce){.promo .dots button{transition:none}}

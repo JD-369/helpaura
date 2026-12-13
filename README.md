@@ -1,6 +1,15 @@
-# HepAura 1.1
+# HelpAura 1.2
 
-HepAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Changes in 1.2
+
+- **Post → New request** creates a request. **My requests** tracks every posted job, including emergencies, chosen quotes and history. **Bookings** contains only requests made through a specific provider profile.
+- Providers use **Send quote** to propose an hourly rate for scheduled work or a flat amount for emergencies. Customers compare totals before confirming one provider. The offline customer demo includes two labelled example quotes for practice. Both route to the local provider demo. Paired sessions and registered customers receive only submitted quotes.
+- Tap **Use current location** for a one-time location request. The Android preview uses Android Geocoder. Other builds send coordinates to [Photon](https://photon.komoot.io/) for an approximate address based on [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Check the result before submitting. Manual entry works without location permission. Use a dedicated geocoding service for production volume.
+- Tap the name or photo on **Profile** to edit details. Account deletion requires a reason and typing `delete`. The demo does not retain deletion feedback.
+- Profile and job text chats check for phone numbers, including digit words, country codes, common keyboard substitutions and fragments across messages. This client-side heuristic may miss disguises or reject harmless text. It does not analyse voice, photos or live calls.
+- The Android preview keeps the previous application ID and storage keys for compatibility. An APK signed by a different key will not update an existing installation in place.
 
 ## Try a booking
 
@@ -9,9 +18,9 @@ Run `node build.mjs` with Node 24.12 or later. Open `www/index.html` in a recent
 1. Choose **Skip → I need a service → Try the customer demo**. Swipe the offers or provider cards. **Others** opens searchable service categories. You can post a request if a category has no local listings.
 2. Open **Profile → Edit** to change the name, phone, email, city and default address. The sign-in ID stays the same. Sample providers are in Kochi. The PCC badge uses a sample certificate flag only.
 3. Book an available provider or open **Post**. Choose start and end dates and times. The preview uses the listed amounts as hourly rates. A posted job allows an editable hourly rate. Charges include every minute, including overnight hours, and round to the nearest paise. A 36-hour job at ₹350 per hour totals ₹12,600.
-4. Add a photo or record up to 60 seconds of audio. You can review and remove either before submitting. For **Emergency**, the expiry is 1–60 minutes from posting, defaulting to 60. Open requests expire automatically while active or on the next launch. Accepted requests remain in bookings.
-5. Switch roles through **Profile → Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept the booking to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. **Mark complete** closes the job.
-6. Customers can cancel active work from **Bookings** with a required reason. Before travel, the estimated refund is 100%. After travel starts, 75% is deducted and 25% is refundable. If travel starts during confirmation, review the updated estimate before proceeding. Previous bookings show the reason and amounts.
+4. Add a photo or record up to 60 seconds of audio. You can review and remove either before submitting. For **Emergency**, the expiry is 1–60 minutes from posting, defaulting to 60. Open requests expire automatically while active or on the next launch. Requests with a selected quote remain in My requests.
+5. Switch roles through **Profile → Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept a direct booking, or have the customer choose your quote, to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. **Mark complete** closes the job.
+6. Customers can cancel active work from **Bookings** or **My requests** with a required reason. Before travel, the estimated refund is 100%. After travel starts, 75% is deducted and 25% is refundable. If travel starts during confirmation, review the updated estimate before proceeding. Previous bookings show the reason and amounts.
 
 ## Test two-way audio
 
@@ -19,7 +28,7 @@ For separate devices, join the same Wi-Fi and start from the sign-in screen on b
 
 1. Tap **Pair two devices** on both. The customer creates an invite and shares the entire code privately with the provider.
 2. The provider pastes it, taps **Create reply** and returns the new code. The customer pastes the reply and taps **Connect**. Codes expire after three minutes.
-3. Create a new job in the paired session. After the provider accepts, open the booking to send voice messages or call. Keep both apps open and grant microphone access when prompted. The recipient can answer or decline. Either participant can mute or hang up.
+3. Create a new job in the paired session. After the provider accepts a direct booking or the customer selects a quote, open the booking to send voice messages or call. Keep both apps open and grant microphone access when prompted. The recipient can answer or decline. Either participant can mute or hang up.
 
 Pairing uses a direct WebRTC data channel and shares new job details, attachments, status and messages with the paired device. The temporary session starts empty and ends on disconnect or reload. No local account database is transferred. Use only with a trusted tester. There is no hosted signalling or TURN relay. Networks that block local peer traffic may prevent pairing or calls. Use compatible browsers with a secure context and WebRTC support.
 

@@ -1,0 +1,55 @@
+name: HelpAura preview
+on:
+  push:
+    branches: [main, helpaura-1.2-checks]
+    paths: ['src/**', 'tests/**', 'android-preview/**', 'build.mjs', 'package.json', '.github/workflows/preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node build.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - run: gradle --no-daemon -p android-preview assembleDebug
+      - name: Prepare preview
+        run: |
+          mkdir preview
+          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.2.apk
+          cp www/index.html preview/HelpAura-1.2.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HelpAura-preview
+          path: preview/
+          retention-days: 14
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --ignore-scripts --no-audit
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - run: npm run check

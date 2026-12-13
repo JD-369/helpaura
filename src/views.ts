@@ -1,3 +1,5 @@
+import { androidPreview } from './location.ts'
+import { canQuote } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
 import { refundFor, travelDeduction, durationText } from './pricing.ts'
@@ -6,7 +8,7 @@ import { paired, current, db, displayDate, today, jobStatus, archived, expired, 
 export const ui = {
   page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false,
   provider:'p1', origin:'home', past:false, offer:0, category:'', query:'', modal:'', target:'',
-  posted:'', trade:'plumber', dashboardTab:'nearby', offset:0, horizontal:0
+  requests:false, bid:'', posted:'', trade:'plumber', dashboardTab:'nearby', offset:0, horizontal:0
 }
 export const selected=()=>providers.find(p=>p.id===ui.provider)!
 export const esc=(v:string)=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
@@ -30,7 +32,7 @@ const introSlides=[
 ]
 function intro(){
   const [title,copy]=introSlides[ui.step]
-  return `<main class="intro"><div class="hero" role="img" aria-label="HepAura service professionals"><strong>Hep<b>Aura</b></strong></div>
+  return `<main class="intro"><div class="hero" role="img" aria-label="HelpAura service professionals"><strong>Help<b>Aura</b></strong></div>
   <section><div class="dots">${introSlides.map((_,i)=>button('step:'+i,'',ui.step===i?'on':'','Step '+(i+1))).join('')}</div>
   <div><h1>${title}</h1><p>${copy}</p></div>
   ${ui.step<2?`<div class="row end">${button('step:2','Skip','skip')}${button('step:'+(ui.step+1),'Next '+icon('ArrowRight',17),'primary yellow pill')}</div>`:
@@ -47,7 +49,7 @@ function login(){
   ${field('contact','Phone or email','+91 98765 43210','text','autocomplete="username" maxlength="100" autocapitalize="none"')}
   ${field('password','Password',create?'At least 8 characters':'••••••••','password',`autocomplete="${create?'new':'current'}-password" maxlength="128"`)}
   ${submit(create?'Sign up':'Log in')}</form>
-  <div class="center">${create?'Already have an account?':'New to HepAura?'} ${button('toggle-auth',create?'Log in':'Create account','link')}</div>
+  <div class="center">${create?'Already have an account?':'New to HelpAura?'} ${button('toggle-auth',create?'Log in':'Create account','link')}</div>
   ${button('demo','Try the '+(pro?'provider':'customer')+' demo','primary outline wide')}
   ${button('modal:pair',icon('Phone',16)+' Pair two devices','line link center pair-link')}
   <p class="note">Use sample details and a unique test password. The local demo stays on this device.</p></main>`
@@ -114,7 +116,14 @@ function descriptionFields(urgent:boolean,book=false){
   return `<label>${urgent?'What happened?':'Job description'}<textarea name="details" rows="3" ${book?'':'required'} maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'What do you need help with?'}"></textarea></label>
   ${photoInput()}${voiceInput()}`
 }
-const addressField=(urgent=false)=>field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)
+function geoAction(){
+  return `<div class="geo">${button('locate',icon('MapPin',16)+' Use current location','line link')}
+    <small class="geo-status" role="status"></small>
+    <small>${androidPreview?'Uses Android location and address lookup.':'Shares coordinates with Photon for address lookup. © OpenStreetMap contributors.'}</small></div>`
+}
+const cityInput=()=>`<label>City and state<input required name="city" list="city-options" maxlength="100" value="${esc(current().city)}"></label>
+  <datalist id="city-options">${locations.map(city=>`<option value="${esc(city)}"></option>`).join('')}</datalist>`
+const addressField=(urgent=false)=>geoAction()+field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)
 const cancelInfo=`<div class="policy">${icon('CircleAlert',17)}<span>${policy}</span></div>`
 export const getJob=()=>db.jobs.find(j=>j.id===ui.target)
 function cancellation(j:Job){
@@ -129,13 +138,18 @@ function cancellation(j:Job){
     <input type="hidden" name="travel" value="${j.departed||0}">
     ${submit('Confirm cancellation','red')}${button('close','Keep booking','link center')}</form>`
 }
+function portrait(){
+  const u=current()
+  return u.portrait?`<span class="avatar"><img alt="Profile photo" src="${esc(u.portrait)}"></span>`:avatar(u.name)
+}
 function editProfile(){
   const u=current()
-  return `<form id="edit"><div class="line who">${avatar(u.name)}<div><strong>${esc(u.name)}</strong><small>Customer profile</small></div></div>
+  return `<form id="edit"><div class="line photo-input">${portrait()}<label class="upload link">Change photo<input type="file" name="photo" accept="image/*" aria-label="Change photo"></label><small class="media-status"></small></div>
+    <input type="hidden" name="portrait" value="${esc(u.portrait||'')}">
     ${field('name','Full name','','text',`maxlength="60" value="${esc(u.name)}"`)}
     ${field('phone','Phone number','+91 98765 43210','tel',`maxlength="20" value="${esc(u.phone??(u.contact.includes('@')?'':u.contact))}"`,false)}
     ${field('email','Email','you@example.com','email',`maxlength="100" value="${esc(u.email??(u.contact.includes('@')?u.contact:''))}"`,false)}
-    <label>Location<select name="city">${locations.map(loc=>`<option ${loc===u.city?'selected':''}>${loc}</option>`).join('')}</select></label>
+    ${geoAction()}${cityInput()}
     ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
     <small>Changes to your contact details won’t change your sign-in ID.</small>${submit('Save changes','yellow')}</form>`
 }
@@ -155,11 +169,15 @@ function thread(j:Job){
 function home(){
   const u=current()
   return `<div class="stack spaced"><div class="row">
-  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><small>Your location</small><strong class="line">${u.city} ${icon('ChevronDown',14)}</strong></span>`,'location')}
+  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><small>Your location</small><strong class="line">${esc(u.city)} ${icon('ChevronDown',14)}</strong></span>`,'location')}
   ${button('modal:alerts',icon('Bell')+(u.unread?'<i></i>':''),'round','Notifications, '+u.unread+' new')}</div>
-  <section class="offer offer${ui.offer}"><div><span class="badge yellow">${ui.offer?'New':'Limited offer'}</span><h2>${ui.offer?'Deep cleaning from ₹599':'20% off plumbing'}</h2>
-  <p>${ui.offer?'Eco-friendly supplies included':'On your first booking this week'}</p></div>
-  <div class="dots">${[0,1].map(i=>button('offer:'+i,'',ui.offer===i?'on':'','Show offer '+(i+1))).join('')}</div></section>
+  <div class="promo">
+    <div class="slides" aria-label="Offers">
+      <section class="offer offer0"><div><span class="badge yellow">Limited offer</span><h2>20% off plumbing</h2><p>On your first booking this week</p></div></section>
+      <section class="offer offer1"><div><span class="badge yellow">New</span><h2>Deep cleaning from ₹599</h2><p>Eco-friendly supplies included</p></div></section>
+    </div>
+    <div class="dots">${[0,1].map(i=>button('offer:'+i,'',ui.offer===i?'on':'','Show offer '+(i+1))).join('')}</div>
+  </div>
   <label class="search">${icon('Search',20)}<input type="search" aria-label="Search service providers" placeholder="Search plumber, electrician, driver..." value="${esc(ui.query)}"></label>
   <section id="results">${results()}</section><section><h2>Popular categories</h2>${categoryRow()}</section></div>`
 }
@@ -180,20 +198,27 @@ function detail(){
 }
 function bookingsPage(){
   const u=current()
-  const jobs=db.jobs.filter(j=>j.owner===u.id&&!expired(j)&&archived(j)===ui.past)
+  const jobs=db.jobs.filter(j=>j.owner===u.id&&j.providerId&&archived(j)===ui.past)
   return header('My bookings')+`<div class="stack inset">
   <div class="segments">${button('current','Current',!ui.past?'chosen':'')}${button('past','Previous',ui.past?'chosen':'')}</div>
   ${jobs.map(j=>jobCard(j,false)).join('')||empty('No bookings here yet.')}</div>`
 }
 function post(urgent:boolean){
-  const title=header(urgent?'Emergency service':'Post a service need')
+  const title=urgent?header('Emergency service'):header('Job requests')+`<div class="segments post-tabs">
+    ${button('new-request','New request',ui.requests?'':'chosen')}
+    ${button('requests','My requests',ui.requests?'chosen':'')}</div>`
+  if(!urgent&&ui.requests){
+    const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!expired(j))
+    return title+`<div class="stack inset request-list">${jobs.map(j=>jobCard(j,false)).join('')||
+      empty('Your job requests and provider quotes will appear here.')+button('new-request','Post a request','primary yellow')}</div>`
+  }
   if(ui.posted&&db.jobs.some(j=>j.id===ui.posted)) return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
-  <p>${paired?'Sent to the paired provider.':'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('tab:bookings','View my bookings','primary wide')}${button('again','Post another','link')}</div>`
-  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${paired?'Shared with your paired provider only.':'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the job for nearby providers. This demo shares it only with local provider profiles.</p>'}
+  <p>${paired?'Sent to the paired provider.':'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('requests','View my requests','primary wide')}${button('again','Post another','link')}</div>`
+  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${paired?'Shared with your paired provider only.':'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
   ${descriptionFields(urgent)}
-  ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Accepted jobs stay in your bookings.</small></section>`:scheduleFields()}
+  ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Chosen jobs stay in My requests.</small></section>`:scheduleFields()}
   ${addressField(urgent)}
   ${urgent?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
   ${cancelInfo}${submit(urgent?icon('Siren')+' Send emergency request':'Post job',urgent?'red':'')}</form>`
@@ -203,21 +228,39 @@ function profile(){
   const u=current()
   const links=[['favorites','Heart','Favourite workers'],['transactions','Receipt','Transactions'],['privacy','ShieldCheck','Privacy policy'],['terms','FileText','Terms & conditions']]
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
-  <div class="card stack"><div class="line who">${avatar(u.name)}<div><h2>${esc(u.name)}</h2><small>Customer</small></div>${button('modal:edit',icon('Pencil',15)+' Edit','line mediaBtn','Edit profile')}</div>
-  <div class="info profile-info border">Phone <span>${esc((u.phone??(!u.contact.includes('@')?u.contact:''))||'Add number')}</span>
-  Email <span>${esc((u.email??(u.contact.includes('@')?u.contact:''))||'Add email')}</span>
-  Location <span>${u.city}</span>Address <span>${esc(u.address||'Add address')}</span></div></div>
+  ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
   <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
   ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
-  if(ui.page==='delete')return header('Delete account','back')+`<div class="inset stack"><h2>This cannot be undone</h2><p>This removes your local profile, messages and activity. Sample data resets when you reopen a demo profile.</p>${button('erase','Delete my account','primary red')}${button('back','Keep my account','link center')}</div>`
+  if(ui.page==='delete')return header('Delete account','back')+`<form id="delete-account" class="inset">
+    <h2>Are you sure?</h2><p>Deleting your account removes your profile, requests and messages from this device. This cannot be undone.</p>
+    <label>Why are you leaving?<textarea name="reason" required rows="3" maxlength="240" placeholder="Tell us why"></textarea></label>
+    ${button('confirm-delete','Continue','primary outline')}
+    <section hidden class="stack">
+      <label>Type delete to confirm<input name="confirmation" disabled autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      ${submit('Delete my account','red')}
+    </section>
+    ${button('back','Keep my account','link center')}</form>`
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
   if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${p.name}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
-  if(ui.page==='privacy')content='<p>HepAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view posted jobs and contact details. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
+  if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
+  if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
+}
+function quoteList(j:Job,pro:boolean){
+  if(j.providerId||j.owner==='sample')return ''
+  const list=(j.quotes||[]).filter(b=>!pro||b.provider===db.session&&!b.sample)
+  if(!list.length)return canQuote(j)&&!pro?'<small>Waiting for provider quotes</small>':''
+  return `<section class="bids"><h3>${pro?'Your quote':'Provider quotes ('+list.length+')'}</h3>
+    ${list.map(b=>`<div class="bid">
+      <div class="row"><strong>${esc(b.name)}</strong><strong>${formatPrice(b.total)}</strong></div>
+      <small>${b.sample?'Demo quote · ':''}${j.schedule?formatPrice(b.rate)+'/hr · '+durationText(j.schedule.minutes):'Flat amount'}</small>
+      ${j.selectedQuote===b.id?'<span class="badge">Selected</span>':!pro&&canQuote(j)?
+        button('choose:'+j.id+':'+b.id,'Choose '+esc(b.name),'primary wide yellow'):''}
+    </div>`).join('')}</section>`
 }
 function jobCard(j:Job,pro:boolean){
   const u=current(),owner=db.users.find(a=>a.id===j.owner)
@@ -230,7 +273,9 @@ function jobCard(j:Job,pro:boolean){
   let action=''
   if(!archived(j)){
     if(!pro)action=button('cancel:'+j.id,'Cancel','danger link')
-    else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
+    else if(canQuote(j)){
+      if(!j.quotes?.some(b=>b.provider===u.id&&!b.sample))action=button('bid:'+j.id,'Send quote','primary yellow wide','',u.online?'':'disabled')
+    }else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
     else if(!j.departed)action=button('depart:'+j.id,icon('MapPin',18)+' Start journey','primary yellow wide')
     else action=button('complete:'+j.id,'Mark complete','primary wide')
   }else if(!pro&&j.providerId)action=button('provider:'+j.providerId,'Book again','link')
@@ -242,10 +287,11 @@ function jobCard(j:Job,pro:boolean){
   ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
   <div class="info">${date?`Start <span>${date}</span>`:''}
   ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${formatPrice(s.rate)}/hr</span>`:''}
-  Address <span>${esc(j.address)}</span>${j.phone?`Contact <span>${esc(j.phone)}</span>`:''}</div>
+  Address <span>${esc(j.address)}</span></div>
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
+  ${quoteList(j,pro)}
   ${canContact(j)?contactButtons(j):''}
-  <div class="row border"><strong>${j.budget?formatPrice(j.budget):'Quote pending'}</strong>${action}</div></article>`
+  <div class="row border"><strong>${!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):'Quote pending'}</strong>${action}</div></article>`
 }
 function dashboard(){
   const u=current(), demo=u.id==='provider'
@@ -300,7 +346,9 @@ export function sheetView(){
     }
     case 'location':
       title='Your location'
-      body=locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
+      body=`<form id="set-location">${geoAction()}${cityInput()}
+      ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
+      ${submit('Save location','yellow')}</form><h3 class="quick-title">Choose a city</h3>`+locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
       break
     case 'alerts':
       title='Notifications'
@@ -316,7 +364,7 @@ export function sheetView(){
     }
     case 'book':
       title='Book '+p.name
-      body=`<form id="book">${scheduleFields(p)}${addressField()}${descriptionFields(false,true)}
+      body=`<form id="book">${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
       ${cancelInfo}<small>Demo only. The provider must accept before you can call or send voice messages.</small>${submit('Confirm booking','yellow')}</form>`
       break
     case 'chat':{
@@ -325,11 +373,30 @@ export function sheetView(){
       title=p.name
       body=`<small>Demo chat · Calls and voice messages unlock after acceptance.</small><div class="messages"><span>Hi! I’m ${p.name.split(' ')[0]}. How can I help you today?</span>
       ${(u.chats[p.id]||[]).map(m=>`<span class="${m.mine?'mine':''}">${esc(m.text)}</span>`).join('')}</div>
-      <form class="line" id="chat"><input name="message" placeholder="Message" aria-label="Message" required maxlength="600" autocomplete="off"><button aria-label="Send message" class="round yellow">${icon('Send',18)}</button></form>`
+      <form id="chat"><div class="line"><input name="message" placeholder="Message" aria-label="Message" required maxlength="600" autocomplete="off"><button aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div><div class="error" role="alert"></div></form>`
+      break
+    }
+    case 'bid':{
+      const j=getJob()!
+      title='Send a quote'
+      body=`<form id="bid"><h3>${esc(j.title)}</h3>
+        ${field('rate',j.schedule?'Your hourly rate (₹)':'Total price (₹)','Enter your price','number','min="0.01" max="9999999" step="0.01" inputmode="decimal"')}
+        <output class="quote">${j.schedule?durationText(j.schedule.minutes)+' · ':''}Enter your price to see the total.</output>
+        <small>The customer can select one provider. You’ll see the job in My jobs if chosen.</small>
+        ${submit('Send quote','yellow')}</form>`
+      break
+    }
+    case 'choose':{
+      const j=getJob()!,b=j.quotes!.find(b=>b.id===ui.bid)!
+      title='Confirm provider'
+      body=`<form id="choose"><h3>${esc(b.name)}</h3><p>${esc(j.title)}</p>
+        <div class="quote row">Total to pay <strong>${formatPrice(b.total)}</strong></div>
+        <p>Choosing this quote confirms the job. Other quotes will close.</p>
+        ${cancelInfo}${submit('Confirm provider','yellow')}</form>`
       break
     }
     case 'cancel':
-      title='Cancel booking?'
+      title=getJob()?.providerId?'Cancel booking?':'Cancel request?'
       body=cancellation(getJob()!)
       break
   }

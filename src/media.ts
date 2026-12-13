@@ -93,7 +93,7 @@ export function refreshMedia(){
     }catch{el.replaceWith('Media storage unavailable')}
   })
 }
-function previewDraft(form:HTMLFormElement,kind:'photo'|'voice'){
+export function previewDraft(form:HTMLFormElement,kind:'photo'|'voice'){
   const section=form.querySelector('.'+kind+'-input')!
   const area=section.querySelector('.preview')!
   const file=draft(form)[kind]
@@ -125,11 +125,20 @@ export async function addPhoto(input:HTMLInputElement){
     if(!file.type.startsWith('image/')||file.size>20*1024*1024)throw Error()
     const img=new Image(),url=URL.createObjectURL(file)
     try{img.src=url;await img.decode()}finally{URL.revokeObjectURL(url)}
-    const factor=Math.min(1,1440/Math.max(img.naturalWidth,img.naturalHeight))
+    const factor=Math.min(1,(form.id==='edit'?320:1440)/Math.max(img.naturalWidth,img.naturalHeight))
     const canvas=document.createElement('canvas')
     canvas.width=Math.max(1,Math.round(img.naturalWidth*factor))
     canvas.height=Math.max(1,Math.round(img.naturalHeight*factor))
     canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height)
+    if(form.id==='edit'){
+      const photo=canvas.toDataURL('image/jpeg',0.8)
+      form.querySelector<HTMLInputElement>('[name=portrait]')!.value=photo
+      const avatar=form.querySelector<HTMLElement>('.avatar')!
+      const img=new Image()
+      img.alt='Profile photo';img.src=photo
+      avatar.replaceChildren(img)
+      return
+    }
     draft(form).photo=await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(),'image/jpeg',0.84))
     previewDraft(form,'photo')
   }catch{status.textContent='Choose a supported image up to 20 MB.'}
