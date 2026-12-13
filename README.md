@@ -1,26 +1,33 @@
-# HepAura
+# HepAura 1.1
 
-HepAura is an offline mobile demo built from the supplied v0 project. The TypeScript interface uses the original photos, service listings and navy and amber palette. It runs in a modern browser, the included Android preview shell, or Capacitor on Android and iOS.
+HepAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
 
-## Try it
+## Try a booking
 
-From a fresh clone, run `node build.mjs` with Node 24.12 or later to generate the offline app. This step uses only Node’s built-in modules.
+Run `node build.mjs` with Node 24.12 or later. Open `www/index.html` in a recent browser, or install the Android preview. Use fictional details.
 
-Open `www/index.html` directly in Chrome or Safari. A recent browser with local storage enabled works best. To run without installing packages, serve the same file from localhost or use the included standalone HTML. The APK uses a separate data store.
+1. Choose **Skip → I need a service → Try the customer demo**. Swipe the offers or provider cards. **Others** opens searchable service categories. You can post a request if a category has no local listings.
+2. Open **Profile → Edit** to change the name, phone, email, city and default address. The sign-in ID stays the same. Sample providers are in Kochi. The PCC badge uses a sample certificate flag only.
+3. Book an available provider or open **Post**. Choose start and end dates and times. The preview uses the listed amounts as hourly rates. A posted job allows an editable hourly rate. Charges include every minute, including overnight hours, and round to the nearest paise. A 36-hour job at ₹350 per hour totals ₹12,600.
+4. Add a photo or record up to 60 seconds of audio. You can review and remove either before submitting. For **Emergency**, the expiry is 1–60 minutes from posting, defaulting to 60. Open requests expire automatically while active or on the next launch. Accepted requests remain in bookings.
+5. Switch roles through **Profile → Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept the booking to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. **Mark complete** closes the job.
+6. Customers can cancel active work from **Bookings** with a required reason. Before travel, the estimated refund is 100%. After travel starts, 75% is deducted and 25% is refundable. If travel starts during confirmation, review the updated estimate before proceeding. Previous bookings show the reason and amounts.
 
-1. Tap **Skip**, then **I need a service** and **Try the customer demo**.
-2. Search for Rahul, save him, try Chat, and pick a future time for a sample booking. Check **Bookings** to cancel it.
-3. In **Post**, describe a job and set a budget. Choose **Profile → Log out**.
-4. Choose **I provide a service** and **Try the provider demo**. Accept the job, open **My jobs** and mark it complete. Check the new earnings figure.
-5. Return to the customer demo on the same device to see the update in notifications and previous bookings.
+## Test two-way audio
 
-The sample provider sees all trades. Newly registered providers see matching requests. Direct bookings with the five listed workers are local calendar records. Posted jobs and priority requests go to the local request board. The seeded listings are in Kochi.
+For separate devices, join the same Wi-Fi and start from the sign-in screen on both. Choose the customer role on one device and the provider role on the other.
+
+1. Tap **Pair two devices** on both. The customer creates an invite and shares the entire code privately with the provider.
+2. The provider pastes it, taps **Create reply** and returns the new code. The customer pastes the reply and taps **Connect**. Codes expire after three minutes.
+3. Create a new job in the paired session. After the provider accepts, open the booking to send voice messages or call. Keep both apps open and grant microphone access when prompted. The recipient can answer or decline. Either participant can mute or hang up.
+
+Pairing uses a direct WebRTC data channel and shares new job details, attachments, status and messages with the paired device. The temporary session starts empty and ends on disconnect or reload. No local account database is transferred. Use only with a trusted tester. There is no hosted signalling or TURN relay. Networks that block local peer traffic may prevent pairing or calls. Use compatible browsers with a secure context and WebRTC support.
+
+Alternatively, serve the app on localhost and open two tabs in one browser profile. Use the regular customer and provider demos in separate tabs. If the second tab opens an existing account, log out in that tab and choose the other role. The tabs share local storage and IndexedDB, and exchange call signals via BroadcastChannel. For a standalone APK on one device you can switch roles to review messages, but live calls require a second participant.
 
 ## Data and limits
 
-Use fictional details. This demo stores profiles, a session ID, bookings, favourites, notifications, requests and chat history in local storage. Test passwords use a random salt and PBKDF2 through Web Crypto. Browser storage is editable and does not provide production account security. Local profiles on one device share the request board. Clearing app storage resets the demo. Use one active window to avoid conflicting edits.
-
-Chat replies are scripted. Reviews, availability, prices, promotions, transaction history and starting earnings are examples. Promotions do not process discounts. No real bookings, outgoing messages, emergency dispatch, payment processing, GPS, remote authentication, cross-device sync or push notifications are connected.
+Regular demo profiles, requests, bookings, chat history, favourites and notices are stored locally. Media is stored in IndexedDB. Clearing app storage resets the demo. Test passwords use salted PBKDF2 through Web Crypto. This is editable client-side data. There is no production authentication, payment or refund processing, provider verification service, real dispatch, background ringing or push notification system. Pre-booking replies, reviews, transactions, promotions and starting earnings are examples. Never rely on this demo for emergency assistance.
 
 ## Build and test
 
@@ -39,7 +46,7 @@ npx playwright install chromium
 npm test
 ```
 
-Set BROWSER_CHANNEL to chrome to use an installed Google Chrome. The Playwright suite covers four viewport sizes, both roles, account creation and login, request completion, navigation, chat escaping, busy providers, booking cancellation and reload persistence.
+Set BROWSER_CHANNEL to chrome to use an installed Google Chrome. The Playwright suite covers four viewport sizes, both roles, account creation and login, request completion, navigation, chat escaping, busy providers, booking cancellation and reload persistence. Additional tests use simulated microphones in two tabs and separate browser contexts for media, real WebRTC audio tracks, acceptance, travel, refund changes and emergency expiry.
 
 ## Capacitor projects
 
@@ -57,21 +64,10 @@ npx cap add ios
 npm run ios
 ```
 
-The platform scripts rebuild the shared bundle, sync it, then open the IDE. Replace the example identifier app.hepaura.mobile with your own identifier before distribution. Generated platform folders, signing credentials and dependencies are excluded from this source package.
+The platform scripts rebuild the shared bundle, sync it, add the microphone and related permissions with permissions.mjs, then open the IDE. Replace the example identifier app.hepaura.mobile with your own identifier before distribution. Generated platform folders, signing credentials and dependencies are excluded from this source package.
 
 ## Android preview APK
 
-The supplied APK is an independent test build using the small WebView host under android-preview, package app.hepaura.preview. It embeds the same www/index.html and requests no network permission. It targets API 35, requires API 26 or later and needs an up-to-date Android System WebView. It was signed with a temporary test certificate. The preview is separate from the Capacitor application.
+The independent test app in `android-preview` embeds the same HTML with package ID `app.hepaura.preview`. It targets API 35, requires API 26 or later and needs an up-to-date Android System WebView. Network permission enables WebRTC peers. The host blocks external page navigation, grants audio capture only for the embedded page with Android permission and uses the system image picker.
 
-To rebuild that host, run node build.mjs, open android-preview as a standalone Android Studio project and build a debug APK with Android SDK 35 and Gradle 8.13. A new signing identity requires uninstalling the earlier preview first, which clears its local data.
-
-The supplied APK was packaged with cached Android classes, D8 and apksig. The Java compiler emitted the class files and then reported a permissions error closing the SDK archive. D8 compiled the emitted classes. The APK signature, launcher manifest, resource alignment and embedded web bundle were checked. Device installation, native runtime behaviour, full static type checking and iOS compilation remain unverified.
-
-## Project files
-
-- src/model.ts handles local profiles, state and sample jobs.
-- src/data.ts contains the supplied provider, booking and transaction examples.
-- src/views.ts renders screens and sheets. src/app.ts handles navigation, forms and interactions.
-- src/app.css defines touch layouts and safe areas.
-- assets contains the v0 images and the Lucide licence. The launcher icon uses the Lucide wrench.
-- tests/mobile.mjs contains the browser regression suite.
+To rebuild, run `node build.mjs`, open `android-preview` as a standalone Android Studio project and build a debug APK with Android SDK 35 and Gradle 8.13. A different signing identity requires uninstalling the previous preview, which clears its local data.

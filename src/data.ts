@@ -20,6 +20,7 @@ export type Provider = {
   experienceYears: number
   jobsDone: number
   verified: boolean
+  pcc?: boolean
   available: boolean
   description: string
   skills: string[]
@@ -29,7 +30,7 @@ export type Provider = {
 export type Category = {
   id: string
   label: string
-  icon: 'wrench' | 'zap' | 'car' | 'sparkles' | 'hammer' | 'paintbrush' | 'snowflake'
+  icon: string
 }
 
 export type Booking = {
@@ -57,13 +58,22 @@ export const categories: Category[] = [
   { id: 'driver', label: 'Driver', icon: 'car' },
   { id: 'cleaning', label: 'Cleaning', icon: 'sparkles' },
   { id: 'carpenter', label: 'Carpenter', icon: 'hammer' },
+  { id: 'painting', label: 'Painting', icon: 'paintbrush' },
+  { id: 'ac', label: 'AC repair', icon: 'snowflake' },
+  { id: 'gardening', label: 'Gardening', icon: 'flower2' },
+  { id: 'pest', label: 'Pest control', icon: 'bug' },
+  { id: 'moving', label: 'Moving', icon: 'truck' },
+  { id: 'computer', label: 'IT support', icon: 'monitor' },
+  { id: 'appliances', label: 'Appliances', icon: 'washingMachine' },
+  { id: 'cooking', label: 'Cooking', icon: 'cookingPot' },
+  { id: 'other', label: 'Other service', icon: 'plus' },
 ]
 
 export const locations = ['Kochi, Kerala', 'Bengaluru, Karnataka', 'Chennai, Tamil Nadu', 'Mumbai, Maharashtra']
 
 export const providers: Provider[] = [
   {
-    id: 'p1',
+    id: 'p1', pcc: true,
     name: 'Rahul Menon',
     job: 'Plumber',
     category: 'plumber',
@@ -72,7 +82,7 @@ export const providers: Provider[] = [
     rating: 4.8,
     reviewCount: 214,
     price: 350,
-    priceUnit: 'visit',
+    priceUnit: 'hour',
     experienceYears: 9,
     jobsDone: 640,
     verified: true,
@@ -96,7 +106,7 @@ export const providers: Provider[] = [
     rating: 4.9,
     reviewCount: 188,
     price: 400,
-    priceUnit: 'visit',
+    priceUnit: 'hour',
     experienceYears: 7,
     jobsDone: 512,
     verified: true,
@@ -133,7 +143,7 @@ export const providers: Provider[] = [
     ],
   },
   {
-    id: 'p4',
+    id: 'p4', pcc: true,
     name: 'Divya Thomas',
     job: 'Cleaning Staff',
     category: 'cleaning',
@@ -142,7 +152,7 @@ export const providers: Provider[] = [
     rating: 4.7,
     reviewCount: 143,
     price: 600,
-    priceUnit: 'session',
+    priceUnit: 'hour',
     experienceYears: 5,
     jobsDone: 430,
     verified: true,
@@ -165,7 +175,7 @@ export const providers: Provider[] = [
     rating: 4.5,
     reviewCount: 72,
     price: 500,
-    priceUnit: 'visit',
+    priceUnit: 'hour',
     experienceYears: 15,
     jobsDone: 820,
     verified: false,

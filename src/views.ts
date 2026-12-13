@@ -1,6 +1,7 @@
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
-import { current, db, displayDate, today, jobStatus, type Role, type Job } from './model.ts'
+import { refundFor, travelDeduction, durationText } from './pricing.ts'
+import { paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
 
 export const ui = {
   page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false,
@@ -9,8 +10,8 @@ export const ui = {
 }
 export const selected=()=>providers.find(p=>p.id===ui.provider)!
 export const esc=(v:string)=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
-const icon=(name:string,size=20,cls='')=>`<svg aria-hidden="true" class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">${icons[name]}</svg>`
-const button=(action:string,content:string,cls='',label='',attr='')=>`<button type="button" data-act="${action}" class="${cls}" ${label?`aria-label="${label}"`:''} ${attr}>${content}</button>`
+export const icon=(name:string,size=20,cls='')=>`<svg aria-hidden="true" class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">${icons[name]}</svg>`
+export const button=(action:string,content:string,cls='',label='',attr='')=>`<button type="button" data-act="${action}" class="${cls}" ${label?`aria-label="${label}"`:''} ${attr}>${content}</button>`
 const circle=(action:string,name:string,label:string)=>button(action,icon(name),'round',label)
 const header=(title:string,back='',right='')=>`<header>${back?circle(back,'ArrowLeft','Go back'):''}<h1>${title}</h1>${right}</header>`
 const avatar=(name:string,cls='')=>`<span class="avatar tone${name.length%3} ${cls}">${esc(getInitials(name))}</span>`
@@ -48,7 +49,8 @@ function login(){
   ${submit(create?'Sign up':'Log in')}</form>
   <div class="center">${create?'Already have an account?':'New to HepAura?'} ${button('toggle-auth',create?'Log in':'Create account','link')}</div>
   ${button('demo','Try the '+(pro?'provider':'customer')+' demo','primary outline wide')}
-  <p class="note">Local demo only. Use sample details and a unique test password. Data stays on this device.</p></main>`
+  ${button('modal:pair',icon('Phone',16)+' Pair two devices','line link center pair-link')}
+  <p class="note">Use sample details and a unique test password. The local demo stays on this device.</p></main>`
 }
 function card(p:Provider){
   return button('provider:'+p.id,`<span class="row top">${avatar(p.name)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
@@ -61,12 +63,95 @@ export function results(){
     [p.name,p.job,p.location,...p.skills].join(' ').toLowerCase().includes(ui.query.trim().toLowerCase()))
   const title=categories.find(c=>c.id===ui.category)?.label
   return `<div class="row"><h2>${title?title+' services':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
-  ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')}`
+  ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')+button('request','Post a job'+icon('ArrowRight',16),'link line center wide')}`
 }
-const categoryRow=(form=false)=>`<div class="categories">${categories.map(c=>{
-  const active=(form?ui.trade:ui.category)===c.id
-  return button((form?'trade:':'category:')+c.id,`<span>${icon(c.icon[0].toUpperCase()+c.icon.slice(1),21)}</span>${c.label}`,active?'chosen':'','',`aria-pressed="${active}"`)
-}).join('')}</div>`
+
+export const rateFor=(id:string)=>providers.find(p=>p.category===id)?.price||350
+const categoryName=(id:string)=>categories.find(c=>c.id===id)?.label||'Service'
+const categoryIcon=(c:typeof categories[number])=>icon(c.icon[0].toUpperCase()+c.icon.slice(1),21)
+export function categoryRow(form=false){
+  const selectedId=form?ui.trade:ui.category
+  const extra=categories.slice(5).find(c=>c.id===selectedId)
+  const popular=categories.slice(0,5).map(c=>{
+    const active=selectedId===c.id
+    return button((form?'trade:':'category:')+c.id,`<span>${categoryIcon(c)}</span>${c.label}`,active?'chosen':'','',`aria-pressed="${active}"`)
+  }).join('')
+  return `<div class="category-picker"><div class="categories">${popular}${button('modal:categories','<span>'+icon('Plus',21)+'</span>Others',extra?'chosen more':'more','Other categories')}</div>
+    ${extra?button('modal:categories',categoryIcon(extra)+esc(extra.label)+icon('ChevronDown',15),'extra-choice line'):''}</div>`
+}
+function extras(){
+  return `<label class="search">${icon('Search')}<input id="filter-categories" placeholder="Find a service" type="search" aria-label="Search categories"></label>
+  <div class="other-grid">${categories.slice(5).map(c=>button((ui.page==='home'?'category:':'trade:')+c.id,categoryIcon(c)+c.label,'extra-tile')).join('')}</div><p id="no-service" hidden>No match. Choose “Other service” for a custom job.</p>`
+}
+const policy=`Full refund before the provider starts travelling. Once the journey starts, ${travelDeduction}% is deducted and you receive ${100-travelDeduction}% back.`
+const scheduleFields=(p?:Provider)=>{
+  const rate=p?.price??rateFor(ui.trade)
+  const minimum=today()
+  const start=new Date(Date.now()+3600000)
+  start.setMinutes(0,0,0)
+  const end=new Date(start.getTime()+3600000)
+  const clock=(d:Date)=>d.toTimeString().slice(0,5)
+  const attrs=(date:Date)=>`min="${minimum}" value="${today(date)}"`
+  return `<section class="stack schedule">
+    <h3 class="line">${icon('CalendarClock',18)} Schedule</h3>
+    <div class="pair">${field('date','Start date','','date',attrs(start))}${field('time','Start time','','time',`value="${clock(start)}"`)}</div>
+    <div class="pair">${field('endDate','End date','','date',attrs(end))}${field('endTime','End time','','time',`value="${clock(end)}"`)}</div>
+    ${p?`<input type="hidden" name="budget" value="${rate}">`:field('budget','Hourly rate (₹)','','number',`step="0.01" min="0.01" max="9999999" value="${rate}" inputmode="decimal"`)}
+    <output class="quote" aria-live="polite"></output>
+    <small>Charged continuously, including overnight hours.</small></section>`
+}
+function voiceInput(){
+  return `<section class="voice-input"><div class="row"><strong>Voice note</strong>
+    ${button('record',icon('Mic',17)+' Record','line mediaBtn')}</div>
+    <div class="preview"></div><small class="media-status" role="status"></small></section>`
+}
+function photoInput(){
+  return `<section class="photo-input"><label class="upload">${icon('ImagePlus',23)}<span>Attach issue photo<small>Choose a photo from this device</small></span>
+    <input type="file" name="photo" accept="image/*" aria-label="Issue photo"></label>
+    <div class="preview"></div><small class="media-status" role="status"></small></section>`
+}
+function descriptionFields(urgent:boolean,book=false){
+  return `<label>${urgent?'What happened?':'Job description'}<textarea name="details" rows="3" ${book?'':'required'} maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'What do you need help with?'}"></textarea></label>
+  ${photoInput()}${voiceInput()}`
+}
+const addressField=(urgent=false)=>field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)
+const cancelInfo=`<div class="policy">${icon('CircleAlert',17)}<span>${policy}</span></div>`
+export const getJob=()=>db.jobs.find(j=>j.id===ui.target)
+function cancellation(j:Job){
+  const {deduction,refund}=refundFor(j.budget,!!j.departed)
+  return `<form id="cancel-job"><h3>${esc(j.title)}</h3>${cancelInfo}
+    <section class="quote"><strong>${j.departed?'Journey started':'Journey not started'}</strong>
+    <div class="row">Booking total <span>${formatPrice(j.budget)}</span></div>
+    <div class="row">Deduction <span>${formatPrice(deduction)}</span></div>
+    <div class="row">Estimated refund <strong>${formatPrice(refund)}</strong></div>
+    <small>Preview only. No payment was taken.</small></section>
+    <label>Why are you cancelling?<textarea required name="reason" rows="2" maxlength="240" placeholder="Tell us what changed"></textarea></label>
+    <input type="hidden" name="travel" value="${j.departed||0}">
+    ${submit('Confirm cancellation','red')}${button('close','Keep booking','link center')}</form>`
+}
+function editProfile(){
+  const u=current()
+  return `<form id="edit"><div class="line who">${avatar(u.name)}<div><strong>${esc(u.name)}</strong><small>Customer profile</small></div></div>
+    ${field('name','Full name','','text',`maxlength="60" value="${esc(u.name)}"`)}
+    ${field('phone','Phone number','+91 98765 43210','tel',`maxlength="20" value="${esc(u.phone??(u.contact.includes('@')?'':u.contact))}"`,false)}
+    ${field('email','Email','you@example.com','email',`maxlength="100" value="${esc(u.email??(u.contact.includes('@')?u.contact:''))}"`,false)}
+    <label>Location<select name="city">${locations.map(loc=>`<option ${loc===u.city?'selected':''}>${loc}</option>`).join('')}</select></label>
+    ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
+    <small>Changes to your contact details won’t change your sign-in ID.</small>${submit('Save changes','yellow')}</form>`
+}
+const mediaTag=(id?:string,photo=false)=>!id?'':photo?
+  `<img class="attached" alt="Issue photo" data-media="${esc(id)}">`:
+  `<audio controls preload="metadata" aria-label="Voice note" data-media="${esc(id)}"></audio>`
+function contactButtons(j:Job){
+  return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${button('call:'+j.id,icon('Phone',17)+' Call in app','line')}</div>`
+}
+function thread(j:Job){
+  return `<small>${esc(j.title)} · ${jobStatus(j)}</small>
+    <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message or record a voice note.</small>'}</div>
+    <form id="thread">${voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
+    <div class="error" role="alert"></div></form>
+    ${button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
+}
 function home(){
   const u=current()
   return `<div class="stack spaced"><div class="row">
@@ -80,51 +165,48 @@ function home(){
 }
 const stats=(entries:string[][])=>`<div class="stats border">${entries.map(([a,b])=>`<div><small>${a}</small><strong>${b}</strong></div>`).join('')}</div>`
 function detail(){
+  const active=db.jobs.find(j=>j.providerId===ui.provider&&j.owner===db.session&&canContact(j))
   const p=selected(), fav=current().favorites.includes(p.id)
   return `<main>${header('Provider profile','back',button('favorite',icon('Heart',20,fav?'fill danger':''),'round',fav?'Remove from favourites':'Add to favourites',`aria-pressed="${fav}"`))}
   <div class="stack spaced inset"><section class="dark profileHero">${avatar(p.name,'large')}<h2 class="line">${p.name} ${verified(p)}</h2>
   <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${p.location} · ${p.distanceKm} km away</p>
+  ${p.pcc?`<div class="pcc line">${icon('ShieldCheck',16)} Police clearance certificate (PCC)</div>`:''}
   ${stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
   <section><h3>About the work</h3><p>${p.description}</p><div class="chips">${p.skills.map(s=>`<span>${s}</span>`).join('')}</div></section>
-  <div class="card row"><div><small>Starting price</small>${price(p)}</div>${button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>
+  ${active?contactButtons(active):`<div class="card row"><div><small>Starting price</small>${price(p)}</div>${button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>`}
   <section class="stack"><div class="row"><h3>Ratings &amp; reviews</h3><span class="line">${rating(p)} (${p.reviewCount})</span></div>
   ${p.reviews.map(r=>`<article class="card"><div class="row"><strong>${r.author}</strong><small>${r.date}</small></div><div class="line stars">${[1,2,3,4,5].map(n=>icon('Star',14,n<=r.rating?'gold fill':'muted')).join('')}</div><p>${r.text}</p></article>`).join('')}</section></div></main>
-  <footer class="row"><div><small>Total from</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+p.name.split(' ')[0]:'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
+  <footer class="row"><div><small>Per hour</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+p.name.split(' ')[0]:'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
 }
 function bookingsPage(){
   const u=current()
-  const list=u.bookings.filter(b=>['completed','cancelled'].includes(b.status)===ui.past)
-  const jobs=db.jobs.filter(j=>j.owner===u.id && !!j.completed===ui.past)
+  const jobs=db.jobs.filter(j=>j.owner===u.id&&!expired(j)&&archived(j)===ui.past)
   return header('My bookings')+`<div class="stack inset">
   <div class="segments">${button('current','Current',!ui.past?'chosen':'')}${button('past','Previous',ui.past?'chosen':'')}</div>
-  ${jobs.map(j=>jobCard(j,false)).join('')}
-  ${list.map(b=>{
-    const p=providers.find(v=>v.id===b.providerId)!
-    const status={upcoming:'Upcoming','in-progress':'In progress',completed:'Completed',cancelled:'Cancelled'}[b.status]
-    return `<article class="card stack"><div class="row top"><div><h3>${esc(b.service)}</h3><small>${p.name} · ${p.job}</small></div><span class="badge ${ui.past?'grey':''}">${status}</span></div>
-    <div class="info">Date <span>${b.date}</span>Time <span>${b.time}</span>Address <span>${esc(b.address)}</span></div>
-    <div class="row border"><strong>${formatPrice(b.amount)}</strong>${b.status==='upcoming'?button('cancel:'+b.id,'Cancel','danger link'):b.status==='completed'?button('provider:'+p.id,'Book again','link'):''}</div></article>`
-  }).join('')||(!jobs.length?empty('No bookings here yet.'):'')}</div>`
+  ${jobs.map(j=>jobCard(j,false)).join('')||empty('No bookings here yet.')}</div>`
 }
 function post(urgent:boolean){
   const title=header(urgent?'Emergency service':'Post a service need')
-  if(ui.posted) return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
-  <p>Saved to the local provider dashboard. No external provider has been contacted.</p>${button('tab:bookings','View my bookings','primary wide')}${button('again','Post another','link')}</div>`
-  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>Demo only. This request stays on this device. It won’t alert providers or emergency services.</p></div>`:'<p>Describe the job for nearby providers. This demo shares it only with local provider profiles.</p>'}
+  if(ui.posted&&db.jobs.some(j=>j.id===ui.posted)) return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
+  <p>${paired?'Sent to the paired provider.':'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('tab:bookings','View my bookings','primary wide')}${button('again','Post another','link')}</div>`
+  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${paired?'Shared with your paired provider only.':'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the job for nearby providers. This demo shares it only with local provider profiles.</p>'}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
-  <label>${urgent?'What happened?':'Details'}<textarea name="details" rows="3" required maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'Describe the problem, size of work, materials needed…'}"></textarea></label>
-  ${urgent?'':`<div class="pair">${field('date','Preferred date','','date',`min="${today()}"`)}${field('budget','Budget (₹)','500','number','min="0" max="9999999" inputmode="numeric"',false)}</div>`}
-  ${field('address',urgent?'Exact address':'Address','House / flat, street, area','text','maxlength="200"')}
-  ${urgent?field('phone','Contact number','+91 98765 43210','tel','maxlength="20"'):''}
-  ${submit(urgent?icon('Siren')+' Send emergency request':'Post job',urgent?'red':'')}</form>`
+  ${descriptionFields(urgent)}
+  ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Accepted jobs stay in your bookings.</small></section>`:scheduleFields()}
+  ${addressField(urgent)}
+  ${urgent?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
+  ${cancelInfo}${submit(urgent?icon('Siren')+' Send emergency request':'Post job',urgent?'red':'')}</form>`
 }
 
 function profile(){
   const u=current()
   const links=[['favorites','Heart','Favourite workers'],['transactions','Receipt','Transactions'],['privacy','ShieldCheck','Privacy policy'],['terms','FileText','Terms & conditions']]
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
-  <div class="card line who">${avatar(u.name)}<div><h2>${esc(u.name)}</h2><p>${esc(u.contact)}</p></div></div>
+  <div class="card stack"><div class="line who">${avatar(u.name)}<div><h2>${esc(u.name)}</h2><small>Customer</small></div>${button('modal:edit',icon('Pencil',15)+' Edit','line mediaBtn','Edit profile')}</div>
+  <div class="info profile-info border">Phone <span>${esc((u.phone??(!u.contact.includes('@')?u.contact:''))||'Add number')}</span>
+  Email <span>${esc((u.email??(u.contact.includes('@')?u.contact:''))||'Add email')}</span>
+  Location <span>${u.city}</span>Address <span>${esc(u.address||'Add address')}</span></div></div>
   <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
   ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='delete')return header('Delete account','back')+`<div class="inset stack"><h2>This cannot be undone</h2><p>This removes your local profile, messages and activity. Sample data resets when you reopen a demo profile.</p>${button('erase','Delete my account','primary red')}${button('back','Keep my account','link center')}</div>`
@@ -133,25 +215,43 @@ function profile(){
   if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${p.name}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
   if(ui.page==='privacy')content='<p>HepAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view posted jobs and contact details. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
-  if(ui.page==='terms')content='<p>This is an offline demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
+  if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
+  if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
 }
 function jobCard(j:Job,pro:boolean){
-  const u=current(), owner=db.users.find(a=>a.id===j.owner), agent=db.users.find(a=>a.id===j.assigned)
-  const action=pro?(j.completed?'':j.assigned?button('complete:'+j.id,'Mark complete','primary wide'):button('accept:'+j.id,'Accept job','primary yellow wide','',u.online?'':'disabled')):(!j.assigned?button('withdraw:'+j.id,'Withdraw request','danger link'):'')
-  return `<article class="card stack ${j.urgent?'urgent':''}"><div class="row top"><div><h3>${esc(j.title)}</h3>
-  <small>${pro?esc(owner?.name||j.customer||'Customer'):esc(agent?.name||'Service request')} · ${categories.find(c=>c.id===j.category)?.label}</small></div>
-  ${j.urgent?`<span class="badge red line">${icon('Siren',13)} Emergency</span>`:''}</div>
+  const u=current(),owner=db.users.find(a=>a.id===j.owner)
+  const direct=!!j.providerId
+  const participant=pro?esc(owner?.name||j.customer||'Customer'):esc(providerName(j))
+  const title=pro&&direct?'For '+esc(providerName(j)):categoryName(j.category)
+  const s=j.schedule
+  const date=s?`${displayDate(s.start.slice(0,10))} · ${s.start.slice(11)}`:j.displayTime?j.date+' · '+j.displayTime:j.date?displayDate(j.date):''
+  const end=s?`${displayDate(s.end.slice(0,10))} · ${s.end.slice(11)}`:''
+  let action=''
+  if(!archived(j)){
+    if(!pro)action=button('cancel:'+j.id,'Cancel','danger link')
+    else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
+    else if(!j.departed)action=button('depart:'+j.id,icon('MapPin',18)+' Start journey','primary yellow wide')
+    else action=button('complete:'+j.id,'Mark complete','primary wide')
+  }else if(!pro&&j.providerId)action=button('provider:'+j.providerId,'Book again','link')
+  return `<article class="card stack job ${j.urgent?'urgent':''}">
+  <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
+  <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
+  ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
   ${j.details&&j.title!==j.details?`<p>${esc(j.details)}</p>`:''}
-  <div class="row"><span class="line muted">${icon('MapPin',16)} ${esc(j.address)}</span><strong>${j.budget?formatPrice(j.budget):'Quote'}</strong></div>
-  ${j.phone?`<span class="line">${icon('Phone',15)}${esc(j.phone)}</span>`:''}
-  <div class="row"><span class="badge">${jobStatus(j)}</span><small>${j.date?displayDate(j.date):j.urgent?'As soon as possible':''}</small></div>${action}</article>`
+  ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
+  <div class="info">${date?`Start <span>${date}</span>`:''}
+  ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${formatPrice(s.rate)}/hr</span>`:''}
+  Address <span>${esc(j.address)}</span>${j.phone?`Contact <span>${esc(j.phone)}</span>`:''}</div>
+  ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
+  ${canContact(j)?contactButtons(j):''}
+  <div class="row border"><strong>${j.budget?formatPrice(j.budget):'Quote pending'}</strong>${action}</div></article>`
 }
 function dashboard(){
   const u=current(), demo=u.id==='provider'
   const done=db.jobs.filter(j=>j.assigned===u.id&&j.completed===today())
   const nearby=ui.dashboardTab==='nearby'
-  const jobs=db.jobs.filter(j=>nearby?!j.assigned&&(demo||j.category===u.trade):j.assigned===u.id)
+  const jobs=db.jobs.filter(j=>nearby?canAccept(j,u):j.assigned===u.id)
     .sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)||Number(b.urgent)-Number(a.urgent))
   return `<div class="stack spaced">
   <div class="line who">${avatar(u.name,'small')}<div><small>Service provider</small><h3>${esc(u.name)}</h3></div>${circle('logout','LogOut','Log out')}</div>
@@ -167,7 +267,8 @@ export function view(){
   if(ui.page==='login')return login()
   if(ui.page==='detail')return detail()
   const pro=current().role==='provider'
-  if(pro)return `<main>${ui.page==='delete'?profile():dashboard()}</main>`
+  const banner=paired?button('logout','Paired demo · Disconnect','connected-bar'):''
+  if(pro)return `<main>${banner}${ui.page==='delete'?profile():dashboard()}</main>`
   let body:string
   switch(ui.page){
     case 'home':body=home();break
@@ -175,12 +276,28 @@ export function view(){
     case 'post':case 'emergency':body=post(ui.page==='emergency');break
     default:body=profile()
   }
-  return `<main>${body}</main>${nav()}`
+  return `<main>${banner}${body}</main>${nav()}`
 }
 export function sheetView(){
   const u=current(), p=selected()
   let title='',body=''
   switch(ui.modal){
+    case 'pair':{
+      const customer=ui.role==='customer'
+      title='Pair two devices'
+      body=`<div id="pairing" class="stack">
+        <p>On the same Wi-Fi, choose Customer on one device and Provider on the other. Tap Pair two devices on both.</p>
+        <p>Use test details only. This temporary session shares new jobs, attachments and messages directly with your partner. Disconnecting clears the session.</p>
+        <section class="stack" hidden>
+          <label>${customer?'Your invite':'Your reply'}<textarea name="outgoing" rows="2" readonly></textarea></label>
+          <button class="copy mediaBtn">Copy code</button>
+        </section>
+        <label ${customer?'hidden':''}>${customer?'Provider’s reply':'Customer’s invite'}<textarea rows="2" maxlength="12000" name="incoming" placeholder="Paste code here"></textarea></label>
+        <small role="status">${customer?'Create an invite to share privately with your provider.':'Ask the customer for their invite code.'} Codes expire in 3 minutes.</small>
+        <button class="primary yellow">${customer?'Create invite':'Create reply'}</button>
+      </div>`
+      break
+    }
     case 'location':
       title='Your location'
       body=locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
@@ -189,22 +306,32 @@ export function sheetView(){
       title='Notifications'
       body=u.notices.map(n=>`<article class="notice"><div class="row"><strong>${esc(n.title)}</strong><small>${n.time}</small></div><p>${esc(n.body)}</p></article>`).join('')||empty('You’re all caught up.')
       break
+    case 'categories':title='Other categories';body=extras();break
+    case 'edit':title='Edit profile';body=editProfile();break
+    case 'thread':{
+      const j=getJob()!
+      title=esc(j.owner===db.session?providerName(j):db.users.find(a=>a.id===j.owner)?.name||'Customer')
+      body=thread(j)
+      break
+    }
     case 'book':
       title='Book '+p.name
-      body=`<form id="book"><div class="pair">${field('date','Date','','date',`min="${today()}"`)}${field('time','Time','','time')}</div>
-      ${field('address','Address','House / flat, street, area','text','maxlength="200"')}
-      <div class="row"><span>Estimated cost</span><h2>${formatPrice(p.price)}</h2></div>
-      <small>Demo booking only. No payment or visit will take place.</small>${submit('Confirm booking','yellow')}</form>`
+      body=`<form id="book">${scheduleFields(p)}${addressField()}${descriptionFields(false,true)}
+      ${cancelInfo}<small>Demo only. The provider must accept before you can call or send voice messages.</small>${submit('Confirm booking','yellow')}</form>`
       break
-    case 'chat':
+    case 'chat':{
+      const active=db.jobs.find(j=>j.providerId===p.id&&j.owner===u.id&&canContact(j))
+      if(active){ui.target=active.id;ui.modal='thread';return sheetView()}
       title=p.name
-      body=`<small>Demo chat · Automated replies</small><div class="messages"><span>Hi! I’m ${p.name.split(' ')[0]}. How can I help you today?</span>
+      body=`<small>Demo chat · Calls and voice messages unlock after acceptance.</small><div class="messages"><span>Hi! I’m ${p.name.split(' ')[0]}. How can I help you today?</span>
       ${(u.chats[p.id]||[]).map(m=>`<span class="${m.mine?'mine':''}">${esc(m.text)}</span>`).join('')}</div>
       <form class="line" id="chat"><input name="message" placeholder="Message" aria-label="Message" required maxlength="600" autocomplete="off"><button aria-label="Send message" class="round yellow">${icon('Send',18)}</button></form>`
       break
-    case 'cancel':case 'withdraw':
-      title=ui.modal==='cancel'?'Cancel booking?':'Withdraw request?'
-      body=`<p>This will remove the ${ui.modal==='cancel'?'appointment':'request'} from your current bookings.</p><div class="stack confirm">${button('confirm','Yes, '+(ui.modal==='cancel'?'cancel booking':'withdraw'),'primary red')}${button('close','Keep it','link')}</div>`
+    }
+    case 'cancel':
+      title='Cancel booking?'
+      body=cancellation(getJob()!)
+      break
   }
   return `<div class="row sheet-head"><h2 id="sheet-title">${title}</h2>${circle('close','X','Close')}</div>${body}`
 }

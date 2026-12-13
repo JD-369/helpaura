@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const read = path => readFileSync(path,'utf8')
-const modules = ['data','icons','model','views','app']
+const modules = ['data','icons','pricing','model','pair','views','media','calls','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
   // All internal imports are single-line named imports, without aliases.
@@ -17,7 +17,7 @@ const html = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#101a30"><title>HepAura</title>
 <style>${styles}</style></head><body>
-<div id="phone"><div id="app"></div><dialog id="sheet" aria-labelledby="sheet-title"></dialog><div id="toast" role="status"></div></div>
+<div id="phone"><div id="app"></div><dialog id="sheet" aria-labelledby="sheet-title"></dialog><dialog id="call" aria-label="Voice call"></dialog><div id="toast" role="status"></div></div>
 <!-- ${read('assets/Lucide-LICENSE.txt')} -->
 <script type="module">${script}</script></body></html>`
 mkdirSync('www',{recursive:true})

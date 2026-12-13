@@ -1,13 +1,16 @@
 import { bookings, notifications, locations, providers, type Booking } from './data.ts'
+import { refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
 export type Job = {
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
-  customer?:string
+  customer?:string, providerId?:string, schedule?:Schedule, displayTime?:string,
+  expiresAt?:number, departed?:number, started?:boolean, cancelled?:Cancellation,
+  photo?:string, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
 }
 export type Account = {
   id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
-  city:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
+  city:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
 type Database = { users:Account[], session:string, jobs:Job[] }
@@ -15,7 +18,7 @@ export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n
 export function account(role:Role,name:string,contact:string,demo=false):Account {
   const sample=demo && role==='customer'
   return {id:demo?role:uid(),role,name,contact,salt:'',hash:'',trade:'plumber',
-    city:locations[0],favorites:sample?['p2']:[],bookings:sample?structuredClone(bookings):[],
+    city:locations[0],email:contact.includes('@')?contact:'',phone:contact.includes('@')?'':contact,address:'',favorites:sample?['p2']:[],bookings:sample?structuredClone(bookings):[],
     notices:sample?structuredClone(notifications):[],unread:sample?notifications.length:0,
     online:true,chats:{}}
 }
@@ -35,8 +38,73 @@ function load():Database {
   return init()
 }
 export const db=load()
+try {db.session=sessionStorage.getItem(key)??db.session} catch {}
+// Upgrade existing local bookings without changing their originally agreed prices.
+export function migrate(){
+  for(const u of db.users){
+    for(const b of u.bookings){
+      const provider=providers.find(p=>p.id===b.providerId)
+      if(!provider)continue
+      db.jobs.push({id:uid(),owner:u.id,providerId:b.providerId,title:b.service,details:'',
+        category:provider.category,address:b.address,phone:'',date:b.date,displayTime:b.time,budget:b.amount,
+        assigned:'provider',urgent:false,started:b.status==='in-progress',
+        departed:b.status==='in-progress'?Date.now():undefined,
+        completed:b.status==='completed'?b.date:undefined,
+        cancelled:b.status==='cancelled'?{reason:'Previously cancelled',at:0,...refundFor(b.amount,false)}:undefined})
+    }
+    u.bookings=[]
+  }
+  for(const j of db.jobs)if(j.urgent&&!j.expiresAt)j.expiresAt=Date.now()+3600000
+}
+migrate()
+let lastSnapshot=''
+export let paired=false
+export function startPair(role:Role){
+  paired=true
+  db.users=[account('customer','Demo Customer','',true),account('provider','Demo Provider','',true)]
+  for(const user of db.users){user.bookings=[];user.notices=[];user.unread=0}
+  db.jobs=[]
+  db.session=role
+  return current()
+}
 export function save(){
-  try {localStorage.setItem(key,JSON.stringify(db));return true} catch {return false}
+  if(paired)return true
+  try {
+    sessionStorage.setItem(key,db.session)
+    const raw=JSON.stringify(db)
+    if(lastSnapshot!==raw)localStorage.setItem(key,raw)
+    lastSnapshot=raw
+    return true
+  } catch {return false}
+}
+export function reloadStore(raw:string){
+  const incoming:Database=JSON.parse(raw)
+  db.users=incoming.users
+  db.jobs=incoming.jobs
+  if(!current())db.session=''
+  lastSnapshot=JSON.stringify(db)
+}
+export function expired(j:Job,now=Date.now()){
+  return !!(j.urgent&&!j.assigned&&!j.cancelled&&j.expiresAt&&j.expiresAt<=now)
+}
+export function archived(j:Job){return !!(j.completed||j.cancelled)}
+export function providerName(j:Job){
+  return providers.find(p=>p.id===j.providerId)?.name||db.users.find(a=>a.id===j.assigned)?.name||'Service request'
+}
+export function canContact(j:Job|undefined){
+  return !!(j&&j.assigned&&!archived(j)&&j.owner!=='sample'&&
+    (j.owner===db.session||j.assigned===db.session))
+}
+export function canAccept(j:Job,u:Account){
+  return u.role==='provider'&&!archived(j)&&!expired(j)&&!j.assigned&&
+    (u.id==='provider'||(!j.providerId&&j.category===u.trade))
+}
+export function cancelJob(j:Job,reason:string){
+  if(j.owner!==db.session||archived(j)||expired(j)||!reason.trim())return false
+  j.cancelled={reason:reason.trim(),at:Date.now(),...refundFor(j.budget,!!j.departed)}
+  const provider=db.users.find(a=>a.id===j.assigned)
+  if(provider)notify(provider,'Cancelled',j.title+' · '+reason)
+  return true
 }
 export const current=()=>db.users.find(u=>u.id===db.session)!
 export function preview(role:Role){
@@ -50,7 +118,7 @@ export function preview(role:Role){
 export function removeAccount(u:Account){
   db.users=db.users.filter(x=>x!==u)
   db.jobs=db.jobs.filter(j=>j.owner!==u.id && !(j.assigned===u.id && j.completed))
-  for(const j of db.jobs) if(j.assigned===u.id) delete j.assigned
+  for(const j of db.jobs) if(j.assigned===u.id&&!j.cancelled){delete j.assigned;delete j.departed;delete j.started;delete j.messages}
   db.session=''
 }
 export function notify(user:Account,title:string,body:string){
@@ -73,5 +141,10 @@ export async function derive(password:string,salt:string){
   return btoa(String.fromCharCode(...new Uint8Array(bits)))
 }
 export function jobStatus(job:Job){
-  return job.completed?'Completed':job.assigned?'Accepted':'Open'
+  if(job.cancelled)return 'Cancelled'
+  if(job.completed)return 'Completed'
+  if(job.started)return 'In progress'
+  if(job.departed)return 'On the way'
+  if(job.assigned)return 'Accepted'
+  return job.providerId?'Pending':'Open'
 }
