@@ -25,7 +25,7 @@ console.log('PASS live email provider and signup enabled with confirmation requi
 console.log('Google sign-in enabled:',auth.external.google===true)
 if(auth.external.google){
   const redirect=new URL(url+'/auth/v1/authorize')
-  redirect.search=new URLSearchParams({provider:'google',redirect_to:'in.helpaura.mobile://auth/signin',prompt:'select_account',code_challenge_method:'s256',code_challenge:'A'.repeat(43)})
+  redirect.search=new URLSearchParams({provider:'google',redirect_to:'in.helpaura.mobile://auth/finish',prompt:'select_account',code_challenge_method:'s256',code_challenge:'A'.repeat(43)})
   const r=await fetch(redirect,{redirect:'manual',signal:AbortSignal.timeout(10000)})
   assert.ok([302,303,307].includes(r.status))
   const target=new URL(r.headers.get('location'))

@@ -9,7 +9,7 @@ page.setDefaultTimeout(6000)
 const html=readFileSync('www/index.html','utf8')
 const origin=readFileSync('www/auth-origin.txt','utf8').trim()
 assert.match(origin,/^https:\/\/[a-z0-9]+\.supabase\.co$/)
-const callback='in.helpaura.mobile://auth/signin'
+const callback='in.helpaura.mobile://auth/finish'
 const code='9de3d245-8479-4231-9549-f4df01d7a7ff'
 const click=a=>page.locator('[data-act="'+a+'"]').last().click()
 const errors=[],requests=[]
@@ -18,7 +18,14 @@ const deliver=(url=callback+'?code='+code)=>page.evaluate(link=>window.helpAuraE
 let challenge='',valid=true
 try{
   await page.addInitScript(()=>{
-    window.HelpAuraGoogle={open(value){window.launched=value}}
+    window.HelpAuraGoogle={
+      open(value){window.launched=value},
+      pending(){return localStorage.getItem('android-test-return')||''},
+      handled(value){
+        if(this.pending()===value)localStorage.removeItem('android-test-return')
+        window.acks=(window.acks||0)+1
+      }
+    }
   })
   await page.route('**/*',async route=>{
     const req=route.request()
@@ -58,8 +65,13 @@ try{
   await page.getByText(/Google could not verify/).waitFor()
   valid=true
   await launch()
-  await deliver()
+  await page.evaluate(url=>{
+    localStorage.setItem('android-test-return',url)
+    for(const type of ['helpaura-auth','focus','pageshow'])window.dispatchEvent(new Event(type))
+  },callback+'?code='+code)
   await page.locator('.slides').waitFor()
+  await page.waitForFunction(()=>window.acks===1)
+  assert.equal(requests.filter(p=>p.endsWith('/token')).length,2)
   await click('tab:profile')
   await click('logout')
   await click('confirm-logout')
@@ -79,9 +91,9 @@ try{
   assert.equal(target.searchParams.get('code_challenge_method'),'s256')
   assert.ok(!target.searchParams.has('code_verifier'))
   challenge=target.searchParams.get('code_challenge')
+  await page.evaluate(url=>localStorage.setItem('android-test-return',url),callback+'?code='+code)
   await page.reload()
-  await page.locator('.intro').waitFor()
-  await deliver()
+  await page.waitForFunction(()=>window.acks===1)
   await page.locator('[data-act=online]').waitFor()
   assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('mock-google-session')||Object.keys(localStorage).some(k=>k.startsWith('helpaura.login.'))),false)
   await page.reload()

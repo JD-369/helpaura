@@ -9,7 +9,7 @@ page.setDefaultTimeout(6000)
 const html=readFileSync('www/index.html','utf8')
 const origin=readFileSync('www/auth-origin.txt','utf8').trim()
 assert.match(origin,/^https:\/\/[a-z0-9]+\.supabase\.co$/)
-const callback='in.helpaura.mobile://auth/signin'
+const callback='in.helpaura.mobile://auth/finish'
 const code='9de3d245-8479-4231-9549-f4df01d7a7ff'
 const click=a=>page.locator('[data-act="'+a+'"]').last().click()
 const errors=[],requests=[]
@@ -57,7 +57,7 @@ try{
   await send('Customer@example.org')
   await page.getByText('Check your inbox').waitFor()
   assert.equal(email,'customer@example.org')
-  await deliver('in.helpaura.mobile://other/signin?code='+code)
+  await deliver('in.helpaura.mobile://other/finish?code='+code)
   assert.equal(requests.length,2)
   denied=true
   await deliver()

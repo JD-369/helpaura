@@ -20,7 +20,7 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="in.helpaura.mobile" android:host="auth" android:path="/signin"/>
+                <data android:scheme="in.helpaura.mobile" android:host="auth" android:path="/finish"/>
             </intent-filter>
         </activity>
     </application>

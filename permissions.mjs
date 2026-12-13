@@ -11,11 +11,11 @@ function insert(path,marker,items){
 }
 if(platform==='android'){
   insert('android/app/src/main/AndroidManifest.xml','</activity>',[
-    ['android:path="/signin"',`<intent-filter>
+    ['android:path="/finish"',`<intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="in.helpaura.mobile" android:host="auth" android:path="/signin"/>
+                <data android:scheme="in.helpaura.mobile" android:host="auth" android:path="/finish"/>
             </intent-filter>`]
   ])
   insert('android/app/src/main/AndroidManifest.xml','</manifest>',

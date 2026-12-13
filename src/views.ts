@@ -63,6 +63,7 @@ function login(){
   if(emailLinks){
     if(challenge)return `<main class="login code-entry email-login">${head}
       <h1>Check your inbox</h1>
+      <div role="status" data-auth-status></div>
       <p>Open the link sent to <strong>${esc(challenge.contact)}</strong> on this phone to sign in to HelpAura.</p>
       <form id="verify-code">
         <div class="error" role="alert"></div>
@@ -72,6 +73,7 @@ function login(){
     return `<main class="login email-login">${head}
       <h1>Sign in to HelpAura</h1>
       <p>Choose your Google account to continue.</p>
+      <div role="status" data-auth-status></div>
       <button type="button" class="primary google-signin" data-act="google">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 18 18">
           <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.717v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.615Z"/>
@@ -86,7 +88,8 @@ function login(){
         <small class="line muted">${icon('Mail',17)} Email links are for Supabase team members only.</small>
         ${submit('Send sign-in link','yellow')}
       </form>
-      <div class="demo-options">${testOptions()}</div></main>`
+      <div class="demo-options">${testOptions()}</div>
+      <p class="note">HelpAura 1.11</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'

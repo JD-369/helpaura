@@ -39,10 +39,10 @@ jobs:
       - name: Prepare preview
         run: |
           mkdir preview
-          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.10.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.10.apk
-          unzip -p preview/HelpAura-1.10.apk assets/index.html | cmp - www/index.html
-          cp www/index.html preview/HelpAura-1.10.html
+          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.11.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.11.apk
+          unzip -p preview/HelpAura-1.11.apk assets/index.html | cmp - www/index.html
+          cp www/index.html preview/HelpAura-1.11.html
       - uses: actions/upload-artifact@v4
         with:
           name: HelpAura-preview
@@ -50,7 +50,7 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: preview/HelpAura-1.10.apk
+          path: preview/HelpAura-1.11.apk
           archive: false
           retention-days: 30
   test:
@@ -80,3 +80,24 @@ jobs:
       - run: node build.mjs --email-links && node tests/email-link.mjs && node tests/google.mjs
       - run: npm test
       - run: npm run check
+
+  android-return:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+          cache-disabled: true
+      - name: Test browser return in a disposable Android emulator
+        run: bash tests/android-return.sh

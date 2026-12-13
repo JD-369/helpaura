@@ -1,6 +1,6 @@
 import { inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced } from './motion.ts'
-import { startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
+import { loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
@@ -130,6 +130,7 @@ function start(user?:Account){
   render()
 }
 function back(){
+  if(finishingLogin)return true
   if(document.querySelector('#call[open]')){endCall();return true}
   if(ui.modal){closeSheet();return true}
   if(ui.page==='intro'){
@@ -161,6 +162,7 @@ async function runWorkerAction(cmd:string,id:string,button:HTMLElement){
   finally{delete button.dataset.pending}
 }
 function handle(action:string,el:HTMLElement){
+  if(finishingLogin)return
   const [cmd,value]=action.split(':')
   const u=current()
   if(inCloud()&&['online','depart','accept','complete'].includes(cmd))return runWorkerAction(cmd,value,el)
@@ -168,8 +170,8 @@ function handle(action:string,el:HTMLElement){
     case 'step':return changeStep(Number(value))
     case 'google':{
       if(!emailLinks||current()||paired||ui.page!=='login'||root.querySelector('form[data-pending]'))return
-      const error=root.querySelector<HTMLElement>('.login .error')
-      if(error)error.textContent=''
+      const error=root.querySelector<HTMLElement>('[data-auth-status]')
+      if(error){error.textContent='';error.classList.remove('auth-failed')}
       const googleButton=el as HTMLButtonElement
       googleButton.disabled=true
       void startGoogle(ui.role).catch(e=>{
@@ -482,6 +484,7 @@ async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
 }
 document.addEventListener('submit',async e=>{
   e.preventDefault()
+  if(finishingLogin)return
   const form=e.target as HTMLFormElement
   const data=new FormData(form)
   const value=(key:string)=>String(data.get(key)||'').trim()
@@ -725,8 +728,22 @@ render()
 
 ;(window as Window & {hepBack?:()=>boolean}).hepBack=back
 
+let finishingLogin=false
+type AuthInbox={pending:()=>string,handled:(url:string)=>void}
+const authInbox=(window as Window & {HelpAuraGoogle?:Partial<AuthInbox>}).HelpAuraGoogle
 async function receiveLink(url:string){
-  if(!emailLinks||current()||paired||ui.modal)return
+  if(!emailLinks||finishingLogin||current()||paired||ui.modal)return
+  try{if(!isAuthReturn(new URL(url)))return}catch{return}
+  finishingLogin=true
+  const flow=loadLink()
+  ui.role=flow?.role||ui.role
+  ui.page='login'
+  ui.step=2
+  render()
+  const panel=root.querySelector<HTMLElement>('.login')!
+  const status=panel.querySelector<HTMLElement>('[data-auth-status]')!
+  status.textContent='Finishing sign-in…'
+  panel.setAttribute('aria-busy','true')
   try{
     const profile=await openEmailLink(url,()=>{
       start()
@@ -735,18 +752,38 @@ async function receiveLink(url:string){
     if(profile&&!paired&&!current()){
       ui.role=profile.role
       start(profile)
-    }
+    }else if(!current())throw Error('Sign-in was interrupted. Please try again.')
   }catch(e){
-    const message=e instanceof Error?e.message:'Could not open the link. Try again.'
-    const error=root.querySelector<HTMLElement>('.login .error')
-    if(error)error.textContent=message
-    else flash(message)
+    const message=e instanceof Error?e.message:'Could not sign in. Please try again.'
+    status.textContent=message
+    status.classList.add('auth-failed')
+    status.scrollIntoView({block:'nearest'})
+  }finally{
+    panel.removeAttribute('aria-busy')
+    finishingLogin=false
   }
+}
+async function readAuthInbox(){
+  if(finishingLogin||ui.modal||!authInbox?.pending)return
+  const url=authInbox.pending()
+  if(!url)return
+  try{await receiveLink(url)}finally{authInbox.handled?.(url)}
 }
 if(emailLinks){
   ;(window as Window & {helpAuraEmail?:(url:string)=>void}).helpAuraEmail=receiveLink
   nativeApp?.addListener('appUrlOpen',event=>void receiveLink(event.url))
   nativeApp?.getLaunchUrl?.().then(event=>{if(event?.url)void receiveLink(event.url)}).catch(()=>{})
+  if(authInbox?.pending){
+    window.addEventListener('helpaura-auth',readAuthInbox)
+    window.addEventListener('focus',readAuthInbox)
+    window.addEventListener('pageshow',readAuthInbox)
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)void readAuthInbox()})
+    void readAuthInbox()
+    // Some WebViews resume before their first visible frame or suppress focus events.
+    window.setInterval(()=>{
+      if(!document.hidden&&!current()&&!paired&&(ui.page==='intro'||ui.page==='login')&&loadLink())void readAuthInbox()
+    },1000)
+  }
 }
 
 window.addEventListener('storage',e=>{

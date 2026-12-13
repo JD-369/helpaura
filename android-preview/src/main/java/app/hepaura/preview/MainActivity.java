@@ -80,13 +80,22 @@ public final class MainActivity extends Activity {
     }
     // The web app supplies only the S256 challenge. No arbitrary URL can be launched.
     private final class GoogleSignIn {
+        // The page reads after its module loads and again on resume. An early
+        // notification can be lost, but the one-use response stays until handled.
+        @android.webkit.JavascriptInterface public String pending() {
+            return pendingAuth();
+        }
+        @android.webkit.JavascriptInterface public void handled(String url) {
+            clearAuth(url);
+        }
         @android.webkit.JavascriptInterface public void open(String challenge) {
             if (challenge == null || !challenge.matches("[a-zA-Z0-9_-]{43}")) return;
             runOnUiThread(() -> {
                 if (isDestroyed() || authOrigin.isEmpty() || !PAGE.equals(web.getUrl())) return;
+                clearAuth(null);
                 Uri url = Uri.parse(authOrigin + "/auth/v1/authorize").buildUpon()
                     .appendQueryParameter("provider", "google")
-                    .appendQueryParameter("redirect_to", "in.helpaura.mobile://auth/signin")
+                    .appendQueryParameter("redirect_to", "in.helpaura.mobile://auth/finish")
                     .appendQueryParameter("prompt", "select_account")
                     .appendQueryParameter("code_challenge", challenge)
                     .appendQueryParameter("code_challenge_method", "s256").build();
@@ -99,25 +108,45 @@ public final class MainActivity extends Activity {
             });
         }
     }
-    private boolean pageReady;
-    private String pendingLink;
+    private android.content.SharedPreferences authInbox;
+    private synchronized String pendingAuth() {
+        if (authInbox.getLong("until", 0) <= System.currentTimeMillis()) {
+            if (authInbox.contains("url")) clearAuth(null);
+            return "";
+        }
+        return authInbox.getString("url", "");
+    }
+    private synchronized void clearAuth(String url) {
+        if (url == null || url.equals(authInbox.getString("url", ""))) {
+            authInbox.edit().clear().apply();
+        }
+    }
 
-    // Only pass an authorization code to the bundled page. Never navigate the WebView to an intent URL.
+    // Do not navigate the WebView or interpolate untrusted intent data into JS.
     private void readLink(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || authOrigin.isEmpty()) return;
         Uri uri = intent.getData();
         if (uri == null || !"in.helpaura.mobile".equals(uri.getScheme())
-            || !"auth".equals(uri.getEncodedAuthority()) || !"/signin".equals(uri.getEncodedPath())) return;
+            || !"auth".equals(uri.getEncodedAuthority()) || !"/finish".equals(uri.getEncodedPath())) return;
         String code = uri.getQueryParameter("code");
-        pendingLink = "in.helpaura.mobile://auth/signin";
-        if (code != null && code.matches("[a-zA-Z0-9_-]{16,256}")) pendingLink += "?code=" + code;
-        deliverLink();
+        String link = "in.helpaura.mobile://auth/finish";
+        if (code != null && code.matches("[a-zA-Z0-9._~-]{16,512}")) link += "?code=" + code;
+        synchronized (this) {
+            authInbox.edit().putString("url", link)
+                .putLong("until", System.currentTimeMillis() + 300000L).apply();
+        }
+        // Do not reprocess a consumed VIEW intent after activity recreation.
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+        notifyAuth();
     }
-    private void deliverLink() {
-        if (!pageReady || pendingLink == null || !PAGE.equals(web.getUrl())) return;
-        String link = pendingLink;
-        pendingLink = null;
-        web.evaluateJavascript("window.helpAuraEmail?.(" + JSONObject.quote(link) + ")", null);
+    private void notifyAuth() {
+        if (web != null && PAGE.equals(web.getUrl()) && !pendingAuth().isEmpty()) {
+            web.evaluateJavascript("window.dispatchEvent(new Event('helpaura-auth'))", null);
+        }
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        notifyAuth();
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -195,6 +224,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        authInbox = getSharedPreferences("auth-return", MODE_PRIVATE);
         final FrameLayout frame = new FrameLayout(this);
         frame.setBackgroundColor(0xff101a30);
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -289,8 +319,7 @@ public final class MainActivity extends Activity {
         } catch (IOException ignored) { /* Offline preview. */ }
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) {
-                pageReady = PAGE.equals(url);
-                deliverLink();
+                if (PAGE.equals(url)) notifyAuth();
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 return !PAGE.equals(req.getUrl().toString());
@@ -314,7 +343,7 @@ public final class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
         if (!authOrigin.isEmpty()) web.addJavascriptInterface(new GoogleSignIn(), "HelpAuraGoogle");
-        if (state == null) readLink(getIntent());
+        readLink(getIntent());
         web.loadUrl(PAGE);
     }
 

@@ -408,3 +408,7 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 .signin-divider{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted);margin:22px 0 18px}
 .signin-divider:before,.signin-divider:after{content:"";flex:1;height:1px;background:var(--line)}
 .email-login form .line.muted{align-items:flex-start}
+
+[data-auth-status]:not(:empty){margin:16px 0 0;padding:12px 14px;border-radius:14px;background:#e4f6ef;color:#07553d;font-size:14px;line-height:1.5}
+[data-auth-status].auth-failed:not(:empty){background:#fff0ed;color:#962d24}
+.login[aria-busy] :is(button,input){pointer-events:none;opacity:.52}

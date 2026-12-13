@@ -5,13 +5,13 @@ const project=document.querySelector<HTMLMetaElement>('meta[name="otp-origin"]')
 const publicKey=document.querySelector<HTMLMetaElement>('meta[name="otp-key"]')?.content||''
 export const otpEnabled=!!project&&!!publicKey
 export const emailLinks=otpEnabled&&document.querySelector<HTMLMetaElement>('meta[name="email-links"]')?.content==='team'
-const redirectURL='in.helpaura.mobile://auth/signin'
+const redirectURL='in.helpaura.mobile://auth/finish'
 const pendingKey='helpaura.login.'+project
 type LinkRequest={google?:boolean,role:Role,contact:string,verifier:string,until:number}
 function base64url(bytes:Uint8Array){
   return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
-function loadLink():LinkRequest|undefined{
+export function loadLink():LinkRequest|undefined{
   if(!emailLinks)return
   try{
     const row=JSON.parse(localStorage.getItem(pendingKey)||'null')
@@ -133,16 +133,18 @@ export async function verifyCode(code:string,expire:()=>void):Promise<Account|un
   if(generation!==attempt)return
   return finishLogin(result,pending,expire)
 }
+export function isAuthReturn(link:URL){
+  return link.protocol==='in.helpaura.mobile:'&&link.host==='auth'&&!link.username&&!link.password&&link.pathname==='/finish'
+}
 let exchanging=false
 export async function openEmailLink(url:string,expire:()=>void){
   if(!emailLinks||exchanging||token)return
   const link=new URL(url)
-  if(link.origin!=='null'||link.protocol!=='in.helpaura.mobile:'||link.host!=='auth'||
-    link.username||link.password||link.pathname!=='/signin')return
+  if(!isAuthReturn(link))return
   const flow=loadLink(),code=link.searchParams.get('code')
   if(!flow)throw Error('Start sign-in again on this phone.')
   if(flow.google)void (window as MobileAuth).Capacitor?.Plugins?.Browser?.close().catch(()=>{})
-  if(!code||!/^[A-Za-z0-9_-]{16,256}$/.test(code))throw Error(flow.google?'Google sign-in was cancelled or expired. Try again.':'Link expired or invalid. Request a new email.')
+  if(!code||!/^[A-Za-z0-9._~-]{16,512}$/.test(code))throw Error(flow.google?'Google sign-in was cancelled or expired. Try again.':'Link expired or invalid. Request a new email.')
   const attempt=++generation
   exchanging=true
   try{
