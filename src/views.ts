@@ -197,11 +197,21 @@ function detail(){
   <footer class="row"><div><small>Per hour</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+p.name.split(' ')[0]:'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
 }
 function bookingsPage(){
-  const u=current()
-  const jobs=db.jobs.filter(j=>j.owner===u.id&&j.providerId&&archived(j)===ui.past)
-  return header('My bookings')+`<div class="stack inset">
-  <div class="segments">${button('current','Current',!ui.past?'chosen':'')}${button('past','Previous',ui.past?'chosen':'')}</div>
-  ${jobs.map(j=>jobCard(j,false)).join('')||empty('No bookings here yet.')}</div>`
+  const jobs=db.jobs.filter(j=>j.owner===db.session&&j.providerId)
+  const tabs=['Current','Previous']
+  return header('My bookings')+`<div class="booking-pager" style="--page:${Number(ui.past)}">
+    <div class="segments booking-tabs" role="tablist" aria-label="Bookings">
+      ${tabs.map((label,i)=>button(i?'past':'current',label,'','',
+        `role="tab" id="booking-tab-${i}" aria-controls="booking-page-${i}"`)).join('')}
+      <div aria-hidden="true" class="booking-selection"><span>Current</span><span>Previous</span></div>
+    </div>
+    <div class="booking-window"><div class="booking-track">
+      ${tabs.map((_,i)=>`<section id="booking-page-${i}" role="tabpanel" aria-labelledby="booking-tab-${i}"
+        class="booking-page inset stack" tabindex="0">
+        ${jobs.filter(j=>archived(j)===Boolean(i)).map(j=>jobCard(j,false)).join('')||empty('No bookings here yet.')}
+      </section>`).join('')}
+    </div></div>
+  </div>`
 }
 function post(urgent:boolean){
   const title=urgent?header('Emergency service'):header('Job requests')+`<div class="segments post-tabs">
@@ -318,7 +328,7 @@ export function view(){
   let body:string
   switch(ui.page){
     case 'home':body=home();break
-    case 'bookings':body=bookingsPage();break
+    case 'bookings':return `<main class="bookings">${banner}${bookingsPage()}</main>${nav()}`
     case 'post':case 'emergency':body=post(ui.page==='emergency');break
     default:body=profile()
   }

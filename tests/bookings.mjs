@@ -1,0 +1,51 @@
+import {createRequire} from 'node:module'
+import assert from 'node:assert/strict'
+const {chromium}=createRequire(import.meta.url)('playwright')
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,args:['--disable-gpu']})
+try{
+  const page=await browser.newPage({viewport:{width:390,height:720},hasTouch:true,isMobile:true})
+  page.setDefaultTimeout(8000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(String(e)))
+  await page.goto(new URL('../www/index.html',import.meta.url).href)
+  const click=action=>page.locator('[data-act="'+action+'"]').last().click()
+  for(const a of ['step:2','role:customer','demo','tab:bookings'])await click(a)
+  const cdp=await page.context().newCDPSession(page)
+  const touch=(type,x,y=444)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:x===undefined?[]:[{x,y}]})
+  const start=(x,y)=>touch('touchStart',x,y)
+  const move=(x,y)=>touch('touchMove',x,y)
+  const end=()=>touch('touchEnd')
+  const fixed=await page.locator('header').boundingBox()
+  const initial=await page.locator('#booking-page-0').elementHandle()
+  const position=()=>page.locator('.booking-track').evaluate(track=>-track.getBoundingClientRect().x)
+  async function settled(n){
+    await page.waitForFunction(n=>Math.abs(document.querySelector('.booking-track').getBoundingClientRect().x+n*390)<1,n)
+    assert.equal(await page.locator('[aria-selected=true]').innerText(),n?'Previous':'Current')
+    assert.deepEqual(await page.locator('header').boundingBox(),fixed)
+    assert.ok(await initial.evaluate(el=>el.isConnected))
+  }
+  // Inspect both pages before lifting a finger and after reversing in the same drag.
+  await start(335);await move(285);await move(154)
+  await page.waitForFunction(()=>document.querySelector('.booking-track').getBoundingClientRect().x < -170)
+  assert.ok(Math.abs(await position()-181)<3)
+  assert.deepEqual(await page.locator('header').boundingBox(),fixed)
+  await move(247);await move(311)
+  await page.waitForFunction(()=>document.querySelector('.booking-track').getBoundingClientRect().x > -40)
+  await end();await settled(0)
+  await start(331);await move(292);await move(130);await move(47);await end();await settled(1)
+  await start(45);await move(98);await move(185);await touch('touchCancel');await settled(1)
+  await start(45);await move(100);await move(230);await move(326);await end();await settled(0)
+  // Native vertical scrolling stays with its own list.
+  await start(150,560);await move(151,488);await move(147,390);await move(150,260);await end()
+  await page.waitForFunction(()=>document.querySelector('#booking-page-0').scrollTop>10)
+  await settled(0)
+  await click('past');await settled(1)
+  assert.equal(await page.locator('#booking-page-1').evaluate(el=>el.scrollTop),0)
+  await click('current');await settled(0)
+  assert.ok(await initial.evaluate(el=>el.scrollTop)>10)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await click('past');await settled(1)
+  await page.keyboard.press('ArrowLeft');await settled(0)
+  assert.deepEqual(errors,[])
+  console.log('PASS continuous drag, reversal, cancel, vertical scrolling, tab taps and keyboard')
+}finally{await browser.close()}

@@ -1,4 +1,5 @@
 import { locate } from './location.ts'
+import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
 import { paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
 import { leavePair, pairing, sendPair } from './pair.ts'
@@ -17,6 +18,7 @@ const toast=document.querySelector<HTMLElement>('#toast')!
 let hideToast=0
 let postDraft:HTMLFormElement|undefined
 const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+let bookingPager:ReturnType<typeof mountBookings>
 function showOffers(){
   const slides=root.querySelector<HTMLElement>('.slides')
   if(!slides)return
@@ -49,12 +51,14 @@ function closeSheet(){
   refreshMedia()
 }
 function render(preserve=false,message=''){
+  const positions=preserve?bookingPager?.positions():undefined
   const scroll=preserve?root.querySelector('main')?.scrollTop:0
   const horizontal=preserve?root.querySelector('.rail')?.scrollLeft:0
   closeSheet()
   stopRecording()
   pruneExpired()
   root.innerHTML=view()
+  bookingPager=mountBookings(root,positions)
   showOffers()
   if(ui.page!=='post')postDraft=undefined
   if(ui.page==='post'&&!ui.requests&&postDraft){
@@ -174,7 +178,7 @@ function handle(action:string,el:HTMLElement){
       if(u.favorites.includes(ui.provider))u.favorites=u.favorites.filter(x=>x!==ui.provider)
       else u.favorites.push(ui.provider)
       return render(true)
-    case 'current':case 'past':ui.past=cmd==='past';break
+    case 'current':case 'past':return bookingPager?.select(cmd==='past')
     case 'cancel':{
       const j=db.jobs.find(x=>x.id===value)
       if(!j||j.owner!==u.id||archived(j)||expired(j))return render(true)
@@ -503,7 +507,7 @@ document.addEventListener('touchstart',e=>{
   const target=e.target as Element,t=e.touches[0]
   if(target.closest('input,textarea,select,audio,.rail,.promo,#call,.upload,nav'))return
   const area=sheet.open?(target.closest('.sheet-head')?'sheet':''):
-    ui.page==='intro'?'intro':ui.page==='bookings'?'bookings':ui.page==='post'?'post':
+    ui.page==='intro'?'intro':ui.page==='post'?'post':
     current()?.role==='provider'&&ui.page==='home'?'jobs':ui.page==='detail'?'detail':''
   const panel=sheet.open?sheet:root.querySelector<HTMLElement>('main')!
   if(area)touch={x:t.clientX,y:t.clientY,start:e.timeStamp,area,panel,offset:0}
@@ -527,7 +531,6 @@ document.addEventListener('touchend',e=>{
   if(area==='sheet'&&dy>60&&Math.abs(dx)<dy/2)return closeSheet()
   if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
   if(area==='intro')ui.step=Math.max(0,Math.min(2,ui.step+(dx<0?1:-1)))
-  else if(area==='bookings')ui.past=dx<0
   else if(area==='jobs')ui.dashboardTab=dx<0?'mine':'nearby'
   else if(area!=='post'&&!(area==='detail'&&dx>0))return settle(t)
   if(area==='post')requestTab(dx<0)

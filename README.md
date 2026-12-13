@@ -1,6 +1,10 @@
-# HelpAura 1.2
+# HelpAura 1.3
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Changes in 1.3
+
+Drag the booking cards horizontally to move between Current and Previous. The active tab follows the drag, and each list remembers its vertical scroll position. Tapping the tabs or using the arrow keys also works.
 
 ## Changes in 1.2
 
@@ -9,7 +13,7 @@ HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs i
 - Tap **Use current location** for a one-time location request. The Android preview uses Android Geocoder. Other builds send coordinates to [Photon](https://photon.komoot.io/) for an approximate address based on [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Check the result before submitting. Manual entry works without location permission. Use a dedicated geocoding service for production volume.
 - Tap the name or photo on **Profile** to edit details. Account deletion requires a reason and typing `delete`. The demo does not retain deletion feedback.
 - Profile and job text chats check for phone numbers, including digit words, country codes, common keyboard substitutions and fragments across messages. This client-side heuristic may miss disguises or reject harmless text. It does not analyse voice, photos or live calls.
-- The GitHub Actions APK installs separately as `app.helpaura.preview.v12`. It starts with empty storage and leaves the v1.1 installation untouched. Local builds keep the original app ID and storage keys for upgrades with the original signing key.
+- The GitHub Actions APK installs separately as `app.helpaura.preview.v13`. It starts with empty storage and leaves earlier installations untouched. Local builds keep the original app ID and storage keys for upgrades with the original signing key.
 
 ## Try a booking
 

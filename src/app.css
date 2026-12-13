@@ -281,3 +281,23 @@ dialog{overscroll-behavior:contain;max-height:min(90dvh,740px)}
 #chat .line input{flex:1}
 @media(max-height:830px){.spaced{gap:15px}.offer{height:143px}.provider{gap:12px}}
 @media(prefers-reduced-motion:reduce){.promo .dots button{transition:none}}
+
+/* Both booking lists stay mounted. The tab highlight follows the same drag. */
+main.bookings,.booking-pager{display:flex;flex-direction:column;overflow:hidden}
+main.bookings>header,.bookings>.connected-bar{flex:none}
+.booking-pager{flex:1;min-height:0;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.booking-tabs{position:relative;flex:none;gap:0;margin:3px var(--pad) 10px}
+.booking-tabs button{padding-inline:0;font-weight:600}
+.booking-selection{position:absolute;inset:4px;display:grid;grid-template-columns:1fr 1fr;place-items:center;
+  font-weight:600;background:var(--navy);color:white;pointer-events:none;
+  clip-path:inset(0 calc(50% - var(--page) * 50%) 0 calc(var(--page) * 50%) round 16px)}
+.booking-window{flex:1;min-height:0;overflow:hidden;overflow:clip}
+.booking-track{display:flex;height:100%;transform:translate3d(calc(-100% * var(--page)),0,0);will-change:transform}
+.booking-page{flex:0 0 100%;min-width:0;overflow-y:auto;overscroll-behavior-y:contain;touch-action:pan-y pinch-zoom}
+.booking-page>*{flex:none}
+.booking-page img{-webkit-user-drag:none}
+.booking-pager.dragging{cursor:grabbing}
+@media(prefers-reduced-motion:no-preference){
+  .booking-pager:not(.dragging) .booking-track{transition:transform 245ms cubic-bezier(.22,.72,.22,1)}
+  .booking-pager:not(.dragging) .booking-selection{transition:clip-path 245ms cubic-bezier(.22,.72,.22,1)}
+}

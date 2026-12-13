@@ -2,7 +2,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const read = path => readFileSync(path,'utf8')
-const modules = ['data','icons','pricing','contact','location','model','pair','views','media','calls','app']
+const modules = ['data','icons','pricing','contact','location','model','pair','views','bookings','media','calls','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
   // All internal imports are single-line named imports, without aliases.
