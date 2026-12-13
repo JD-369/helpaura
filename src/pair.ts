@@ -1,10 +1,18 @@
-import { paired, type Role } from './model.ts'
+import { paired, uid, type Role } from './model.ts'
 
-// A private, temporary demo between two devices. No discovery or remote signalling service.
+// Android can relay the initial descriptions over local Wi-Fi. Other builds use manual codes.
+type PairWindow=Window & {
+  HelpAuraWifi?:{command:(op:string,id:string,value:string)=>void},
+  helpAuraPair?:(id:string,event:string,data:string)=>void
+}
+const pairWindow=window as PairWindow
+export const wifiAvailable=!!pairWindow.HelpAuraWifi
+let stopWifi:(()=>void)|undefined
 type Packet={kind:string,id:string,data:unknown}
 let peer:RTCPeerConnection|undefined, pipe:RTCDataChannel|undefined
 let timeout=0
 export function leavePair(){
+  stopWifi?.()
   clearTimeout(timeout)
   const old=peer
   peer=undefined
@@ -34,6 +42,34 @@ export function pairing(role:Role,connected:()=>void,receive:(p:Packet)=>void,di
   const input=form.querySelector<HTMLTextAreaElement>('[name=incoming]')!
   const go=form.querySelector<HTMLButtonElement>('.primary')!
   const customer=role==='customer'
+  const wifi=wifiAvailable&&form.dataset.mode==='wifi'
+  const session=uid()
+  const command=(op:string,value='')=>pairWindow.HelpAuraWifi!.command(op,session,value)
+  if(wifi){
+    stopWifi=()=>{
+      command('stop')
+      delete pairWindow.helpAuraPair
+      stopWifi=undefined
+    }
+    pairWindow.helpAuraPair=async(id,event,data)=>{
+      const pc=peer
+      if(id!==session||!pc||!form.isConnected)return
+      try{
+        if(event==='invite'&&customer){
+          code.value=data
+          code.closest('section')!.hidden=false
+          note.textContent='Share this code privately with the worker. Leave this window open.'
+          go.hidden=true
+        }else if(event==='offer'&&!customer){
+          await pc.setRemoteDescription({type:'offer',sdp:atob(data)})
+          await createCode(pc)
+        }else if(event==='answer'&&customer){
+          note.textContent='Worker joined. Connecting…'
+          await pc.setRemoteDescription({type:'answer',sdp:atob(data)})
+        }else failure()
+      }catch{if(peer===pc)failure()}
+    }
+  }
   function failure(){
     leavePair()
     if(paired)return disconnected()
@@ -47,6 +83,7 @@ export function pairing(role:Role,connected:()=>void,receive:(p:Packet)=>void,di
     dc.onopen=()=>{
       if(peer!==pc||!form.isConnected)return
       clearTimeout(timeout)
+      stopWifi?.()
       connected()
     }
     dc.onmessage=e=>{
@@ -76,6 +113,10 @@ export function pairing(role:Role,connected:()=>void,receive:(p:Packet)=>void,di
     if(peer!==pc)return
     const sdp=pc.localDescription!.sdp
     if(!sdp.includes('a=candidate:'))throw Error()
+    if(wifi){
+      command(customer?'host':'reply',btoa(sdp))
+      return
+    }
     code.value=btoa(sdp)
     code.closest('section')!.hidden=false
     note.textContent=customer?'Send your invite, then paste the reply below.':'Send your reply to the customer. Keep this sheet open.'
@@ -95,6 +136,12 @@ export function pairing(role:Role,connected:()=>void,receive:(p:Packet)=>void,di
         if(customer)acceptChannel(pc,pc.createDataChannel('hepaura'))
         else{
           pc.ondatachannel=e=>acceptChannel(pc,e.channel)
+          if(wifi){
+            const token=input.value.trim()
+            if(!/^[A-Za-z0-9_-]{30}$/.test(token))throw Error()
+            command('join',token)
+            return
+          }
           await pc.setRemoteDescription({type:'offer',sdp:atob(input.value.trim())})
         }
         await createCode(pc)

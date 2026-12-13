@@ -3,7 +3,7 @@ import { challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, s
 import { locate } from './location.ts'
 import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
-import { paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
+import { solo, paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
 import { leavePair, pairing, sendPair } from './pair.ts'
 import { checkUrgent, hideUrgent, enableChime } from './urgent.ts'
 import { proofTypes } from './views.ts'
@@ -11,7 +11,7 @@ import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
-import { ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
+import { deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
 
 import { quote, durationText, expiration, refundFor } from './pricing.ts'
 import { previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
@@ -39,7 +39,7 @@ function flash(message:string){
   hideToast=window.setTimeout(()=>toast.textContent='',2700)
 }
 function closeSheet(){
-  if(ui.modal==='pair'&&!paired)leavePair()
+  if(['pair','manual-pair'].includes(ui.modal)&&!paired)leavePair()
   if(sheet.open){if(sheet.querySelector('[data-busy]'))stopRecording();sheet.close()}
   ui.modal=''
   sheet.innerHTML=''
@@ -88,13 +88,20 @@ function render(preserve=false,message=''){
   checkUrgent()
 }
 function modal(name:string){
+  if(name==='pair'||name==='manual-pair'){
+    if(paired||otpEnabled)return
+    ui.role=current()?.role||ui.role
+  }
   ui.modal=name
   if(name==='alerts'){ current().unread=0;save();root.querySelector('.round i')?.remove()
     root.querySelector('[data-act="modal:alerts"]')?.setAttribute('aria-label','Notifications, 0 new') }
   sheet.innerHTML=sheetView()
   if(!sheet.open)sheet.showModal()
   sheet.scrollTop=0
-  if(name==='pair')pairing(ui.role,()=>start(startPair(ui.role)),receivePacket,disconnectPair)
+  if(name==='pair'||name==='manual-pair')pairing(ui.role,()=>{
+    start(startPair(ui.role))
+    if(ui.role==='provider')sendPresence()
+  },receivePacket,disconnectPair)
   refreshMedia()
   updatePrice(sheet.querySelector('#book'))
   const list=sheet.querySelector('.messages')
@@ -152,6 +159,30 @@ function handle(action:string,el:HTMLElement){
     case 'role':ui.role=value as Role;ui.page='login';break
     case 'toggle-auth':ui.signup=!ui.signup;break
     case 'demo':if(!otpEnabled)start(preview(ui.role));return
+    case 'solo':{
+      if(otpEnabled||paired)return
+      const role=current()?.role||ui.role
+      start(startPair(role,true))
+      if(role==='customer'){ui.page='emergency';render()}
+      return
+    }
+    case 'sample-issue':{
+      if(!paired||ui.page!=='emergency')return
+      for(const [key,sample] of Object.entries({details:'Burst pipe under the sink',address:'Test flat 4, Kochi',phone:'0000000000'})){
+        const field=root.querySelector<HTMLInputElement>('#post [name="'+key+'"]')
+        if(field&&!field.value.trim())field.value=sample
+      }
+      return
+    }
+    case 'swap':{
+      if(!solo||root.querySelector('form[data-pending]'))return
+      const next=u.role==='customer'?'provider':'customer'
+      if(next==='provider')enableChime()
+      postDraft=undefined
+      start(db.users.find(user=>user.role===next)!)
+      if(next==='customer'&&db.jobs.some(j=>!j.providerId))requestTab(true)
+      return
+    }
     case 'logout':return modal('logout')
     case 'confirm-logout':if(ui.modal==='logout')start();return
     case 'confirm-delete':{
@@ -229,6 +260,9 @@ function handle(action:string,el:HTMLElement){
     case 'open-urgent':{
       hideUrgent()
       if(!u.online||!db.jobs.some(j=>j.id===value&&canAccept(j,u)))return flash('Request no longer available')
+      const request=db.jobs.find(j=>j.id===value)!
+      request.delivery='opened'
+      sendPair('alert',value,'opened')
       ui.page='requests'
       render()
       root.querySelector<HTMLElement>('[data-job="'+value+'"]')?.scrollIntoView({behavior:reduced()?'instant':'smooth',block:'center'})
@@ -239,6 +273,7 @@ function handle(action:string,el:HTMLElement){
     case 'online':{
       if(u.role!=='provider')return
       u.online=!u.online
+      sendPresence()
       if(u.online)enableChime()
       render(true)
       const slider=root.querySelector('.slider span')
@@ -509,7 +544,7 @@ document.addEventListener('submit',async e=>{
         addBid(job,tester,rate,uid(),'Anil K.')
         addBid(job,tester,Math.ceil(rate*1.1),uid(),'Sara M.')
       }
-      sendPair('post',id,{...job,phone:''})
+      sendPair('post',id,{...job,phone:'',ttl:expiresAt?expiresAt-job.postedAt!:undefined})
       if(direct){
         notify(u,'Booking requested',p.name+' · '+displayDate(value('date'))+' at '+value('time'))
         ui.page='bookings';ui.past=false;render(false,'Waiting for provider acceptance')
@@ -670,6 +705,18 @@ document.addEventListener('touchend',e=>{
   ],{duration:210,easing:'cubic-bezier(.2,.75,.2,1)'})
 },{passive:true})
 
+function sendPresence(){
+  if(paired&&!solo&&current().role==='provider')sendPair('presence',uid(),current().online)
+}
+function refreshDelivery(){
+  const status=root.querySelector('.connected-bar span')
+  if(status?.lastChild?.nodeType===Node.TEXT_NODE)status.lastChild.textContent=
+    db.users.find(u=>u.role==='provider')?.online?' Worker online':' Worker offline'
+  for(const el of root.querySelectorAll<HTMLElement>('[data-delivery]')){
+    const job=db.jobs.find(j=>j.id===el.dataset.delivery)
+    if(job)el.textContent=deliveryText(job)
+  }
+}
 // Apply only the other role's actions. The paired demo never imports another device's account data.
 function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
   if(!/^[a-f0-9]{32}$/.test(id))return
@@ -677,6 +724,17 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
   const job=db.jobs.find(j=>j.id===id)
   const clean=(text:unknown,max=600)=>typeof text==='string'?text.slice(0,max):''
   const mediaId=(value:unknown)=>typeof value==='string'&&/^[a-f0-9]{32}$/.test(value)?value:undefined
+  if(kind==='presence'&&!pro&&typeof data==='boolean'){
+    db.users.find(u=>u.role==='provider')!.online=data
+    return refreshDelivery()
+  }
+  if(kind==='alert'&&!pro&&job?.urgent&&job.owner===user.id&&!expired(job)&&!archived(job)){
+    if(data==='received'||data==='shown'||data==='opened'){
+      job.delivery=data
+      refreshDelivery()
+    }
+    return
+  }
   if(kind==='file')return receiveMedia(id,data)
   if(kind==='post'&&pro&&!job){
     const j=data as Job
@@ -686,8 +744,10 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     if(!categories.some(c=>c.id===item.category))return
     if(item.urgent){
       if(!Number.isFinite(j.expiresAt))return
-      item.postedAt=Number.isFinite(j.postedAt)?Math.min(j.postedAt!,Date.now()):undefined
-      item.expiresAt=Math.min(j.expiresAt!,Date.now()+3600000)
+      // The two test phones may have different clocks. Paired posts are sent live.
+      const ttl=(j as Job & {ttl?:number}).ttl
+      item.postedAt=Date.now()
+      item.expiresAt=ttl&&Number.isFinite(ttl)?item.postedAt+Math.min(ttl,3600000):Math.min(j.expiresAt!,item.postedAt+3600000)
       if(expired(item))return
     }else{
       const s=j.schedule
@@ -698,6 +758,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       item.date=s.start.slice(0,10)
     }
     db.jobs.unshift(item)
+    if(item.urgent)sendPair('alert',item.id,'received')
   }else{
     if(!job||expired(job)||archived(job))return
     if(kind==='bid'&&!pro&&canQuote(job)){

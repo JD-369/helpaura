@@ -373,3 +373,18 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
   .availability{padding:14px}
   .worker h2{font-size:17px}
 }
+
+.test-options{border:1px solid var(--line);background:white;border-radius:22px;padding:16px;gap:9px}
+.demo-options .test-options{margin:16px 0 28px}
+.test-options .mediaBtn{min-height:44px;justify-content:center;font-size:14px}
+.test-options .mediaBtn:last-of-type{background:#fff0ed;color:#a62729}
+.test-options small{line-height:1.5}
+.connected-bar.row{display:flex;align-items:center;padding:6px var(--pad);gap:8px;font-size:13px}
+.connected-bar .line{color:#adf1cf;gap:6px}
+.connected-bar button{padding:8px 0;font-weight:600;min-height:36px}
+.connected-bar .swap{color:var(--gold)}
+.connected-bar .disconnect{color:#f0f2f6;font-size:12px}
+.receipt{padding:12px 14px;background:#e2f6ed;border:1px solid #bcebd6;color:#09593e;border-radius:16px;font-size:13px;font-weight:600}
+.success .receipt{margin:16px 0}
+#pairing[data-mode=wifi] textarea{font:15px/1.5 monospace;word-break:break-all}
+#pairing .primary,#pairing .copy{text-align:center}

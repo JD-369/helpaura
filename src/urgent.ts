@@ -1,3 +1,4 @@
+import { sendPair } from './pair.ts'
 import { canAccept, db, current, notify, save, type Job } from './model.ts'
 import { button, icon, esc } from './views.ts'
 
@@ -62,6 +63,8 @@ export function checkUrgent(){
     ${button('dismiss-urgent',icon('X',19),'round','Dismiss emergency')}</div>
     ${button('open-urgent:'+job.id,`<span><b>${esc(job.title)}</b><small>View request</small></span>${icon('ChevronRight')}`,'row wide')}`
   document.getElementById('phone')!.append(el)
+  job.delivery='shown'
+  sendPair('alert',job.id,'shown')
   alertTimer=window.setTimeout(hideUrgent,10000)
   signalEmergency()
 }

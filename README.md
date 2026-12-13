@@ -1,6 +1,20 @@
-# HelpAura 1.5
+# HelpAura 1.6
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Test customer → worker emergency alerts
+
+The Android preview installs separately as `app.helpaura.preview.v16`. Use fictional details and keep the app open. The test does not contact emergency services or dispatch real workers. Test sessions are temporary. Disconnecting or reloading ends them.
+
+**One phone** — Choose **I need a service → Test on one phone**. Tap **Fill sample emergency**, then **Send emergency request → Open worker screen**. Tap the popup, submit a quote and switch to the customer to confirm it. Switch back to see the job in Bookings. This uses one shared in-memory session. Live calls require two phones.
+
+**Two Android phones** — Install the same APK on both. Use the same private Wi-Fi with local device communication enabled. Select **I need a service** on one and **I provide a service** on the other. Tap **Pair two devices** on both. The customer taps **Create invite** and privately shares the code. The worker pastes it and taps **Connect to customer**. Android exchanges WebRTC connection details over Wi-Fi using a one-use invite containing a private IPv4 address, port and key. Keep the invite private. It expires in three minutes.
+
+1. Wait for **Worker online** and **Customer connected**. On the customer phone choose **Emergency → Fill sample emergency → Send emergency request**.
+2. A ten-second alert appears on the online worker’s screen. Tap it to open the job. The customer sees updates when the worker app receives the job, displays the alert and opens the request. The same status appears in **Post → My requests**.
+3. Try another request with the worker offline. It stays grey until the worker goes online. Unexpired emergency jobs are eligible for an alert during their first 30 minutes. Sound and vibration depend on device settings.
+
+If the invite fails, use **Use manual pairing instead** on both phones. Browsers use the manual flow by default. The existing paired voice and job workflow works with both methods.
 
 ## Provider workspace in 1.5
 
@@ -9,8 +23,6 @@ Use Skip → I provide a service → Try the provider demo. The demo starts onli
 Online providers receive a ten-second foreground alert for eligible customer emergencies posted in the last 30 minutes, subject to earlier expiry. Tap it to open the request. The alert uses a soft Web Audio chime and supported device vibration. Audio can require a tap after opening the app. Use a paired session or two tabs for a live demonstration. No background push or hosted dispatch is configured.
 
 Profile → Edit accepts a photo, contact details, an introduction and sample government ID, police clearance, experience and achievement files. Attach a PDF, JPEG or PNG up to 5 MB per category per save, with 16 files total. Document files stay in IndexedDB or in temporary memory during pairing. They do not change public verification badges. Use fictional documents only. There is no protected production document service.
-
-The Android 1.5 preview installs separately as `app.helpaura.preview.v15`. Download HelpAura-1.5.apk from the workflow artifacts.
 
 ## Changes in 1.4
 
@@ -57,7 +69,7 @@ Run `node build.mjs` with Node 24.12 or later. Open `www/index.html` in a recent
 
 For separate devices, join the same Wi-Fi and start from the sign-in screen on both. Choose the customer role on one device and the provider role on the other.
 
-1. Tap **Pair two devices** on both. The customer creates an invite and shares the entire code privately with the provider.
+1. For manual pairing, tap **Pair two devices** on both and choose **Use manual pairing instead** if available. The customer creates an invite and shares the entire code privately with the provider.
 2. The provider pastes it, taps **Create reply** and returns the new code. The customer pastes the reply and taps **Connect**. Codes expire after three minutes.
 3. Create a new job in the paired session. After the provider accepts a direct booking or the customer selects a quote, open the booking to send voice messages or call. Keep both apps open and grant microphone access when prompted. The recipient can answer or decline. Either participant can mute or hang up.
 

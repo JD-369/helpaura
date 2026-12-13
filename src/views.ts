@@ -4,7 +4,8 @@ import { canQuote } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
 import { refundFor, travelDeduction, durationText } from './pricing.ts'
-import { paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
+import { wifiAvailable } from './pair.ts'
+import { solo, paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
 
 export const ui = {
   page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false, localLogin:false, authMethod:'email' as Method,
@@ -47,6 +48,12 @@ function intro(){
     <div class="intro-actions">${introActions()}</div>
   </section></main>`
 }
+function testOptions(){
+  return `<section class="test-options stack"><strong>Test emergency alerts</strong>
+    ${button('modal:pair',icon('Phone',17)+' Pair two devices','line mediaBtn')}
+    ${button('solo',icon('Siren',17)+' Test on one phone','line mediaBtn')}
+    <small>Starts a temporary session. Use sample details only.</small></section>`
+}
 function login(){
   const pro=ui.role==='provider',create=ui.signup
   const head=`${button('back',icon('ArrowLeft',16)+' Change role','line muted')}
@@ -85,8 +92,7 @@ function login(){
   ${otpEnabled?'':`<div class="demo-options">
     ${button('local-login',ui.localLogin?'Use a one-time code':'Use a local password','link center wide')}
     ${button('demo','Try the '+(pro?'provider':'customer')+' demo','primary outline wide')}
-    ${button('modal:pair',icon('Phone',16)+' Pair two devices','line link center pair-link')}
-    <p class="note">Use sample details for on-device demos.</p></div>`}</main>`
+    ${testOptions()}</div>`}</main>`
 }
 function card(p:Provider){
   return button('provider:'+p.id,`<span class="row top">${avatar(p.name)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
@@ -202,6 +208,7 @@ const mediaTag=(id?:string,photo=false)=>!id?'':photo?
   `<img class="attached" alt="Issue photo" data-media="${esc(id)}">`:
   `<audio controls preload="metadata" aria-label="Voice note" data-media="${esc(id)}"></audio>`
 function contactButtons(j:Job){
+  if(solo)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line link')
   return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${button('call:'+j.id,icon('Phone',17)+' Call in app','line')}</div>`
 }
 function thread(j:Job){
@@ -209,7 +216,7 @@ function thread(j:Job){
     <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message or record a voice note.</small>'}</div>
     <form id="thread">${voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
     <div class="error" role="alert"></div></form>
-    ${button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
+    ${solo?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
 }
 function homeTop(){
   const u=current()
@@ -263,6 +270,27 @@ function bookingsPage(pro=false){
     </div></div>
   </div>`
 }
+export function deliveryText(j:Job){
+  if(j.delivery==='opened')return 'Worker opened your request'
+  if(j.delivery==='shown')return 'Alert displayed on the worker’s screen'
+  if(!db.users.find(u=>u.role==='provider')?.online)return 'Worker offline · Waiting for them to go online'
+  if(solo)return 'Switch to the worker to see the alert'
+  return j.delivery==='received'?'Delivered · Waiting for the worker’s screen':'Waiting for delivery confirmation…'
+}
+function receipt(j:Job){
+  return paired&&j.urgent&&!archived(j)&&!j.assigned?
+    `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
+}
+function testBar(){
+  if(!paired)return ''
+  const worker=current().role==='provider'
+  const state=db.users.find(u=>u.role==='provider')?.online?'online':'offline'
+  return `<div class="connected-bar row">
+    ${solo?button('swap',worker?'Switch to customer':'Switch to worker','swap'):
+      `<span class="line">${icon('CheckCheck',16)} ${worker?'Customer connected':'Worker '+state}</span>`}
+    ${button('logout',solo?'End test':'Disconnect','disconnect')}
+  </div>`
+}
 function post(urgent:boolean){
   const title=urgent?header('Emergency service'):header('Job requests')+`<div class="segments post-tabs">
     ${button('new-request','New request',ui.requests?'':'chosen')}
@@ -273,8 +301,11 @@ function post(urgent:boolean){
       empty('Your job requests and provider quotes will appear here.')+button('new-request','Post a request','primary yellow')}</div>`
   }
   if(ui.posted&&db.jobs.some(j=>j.id===ui.posted)) return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
-  <p>${paired?'Sent to the paired provider.':'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('requests','View my requests','primary wide')}${button('again','Post another','link')}</div>`
-  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${paired?'Shared with your paired provider only.':'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
+  ${receipt(db.jobs.find(j=>j.id===ui.posted)!)}
+  ${solo?button('swap','Open worker screen','primary yellow wide'):''}
+  <p>${paired?(urgent?(solo?'Your test stays on this phone.':'Keep both screens active during the test.'):'Shared with your test worker.'):'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('requests','View my requests','primary wide')}${button('again','Post another','link')}</div>`
+  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${paired?(solo?'This test stays on this phone.':'Shared with your paired provider only.'):'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
+  ${urgent&&paired?button('sample-issue','Fill sample emergency','mediaBtn center wide'):''}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
   ${descriptionFields(urgent)}
@@ -297,10 +328,12 @@ function profile(){
   <div class="card stack"><div class="row"><h3>Work documents</h3>${button('modal:edit','Manage','link')}</div>
   ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
   <div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
+  ${!otpEnabled&&!paired?testOptions():''}
   ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
   ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
   <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
+  ${!otpEnabled&&!paired?testOptions():''}
   ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='delete')return header('Delete account','back')+`<form id="delete-account" class="inset">
     <h2>Are you sure?</h2><p>Deleting your account removes your profile, requests and messages from this device. This cannot be undone.</p>
@@ -358,6 +391,7 @@ function jobCard(j:Job,pro:boolean){
   <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
   <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
+  ${pro?'':receipt(j)}
   ${j.details&&j.title!==j.details?`<p>${esc(j.details)}</p>`:''}
   ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
   <div class="info">${date?`Start <span>${date}</span>`:''}
@@ -415,7 +449,7 @@ export function view(){
   if(ui.page==='login')return login()
   if(ui.page==='detail')return detail()
   const pro=current().role==='provider'
-  const banner=paired?button('logout','Paired demo · Disconnect','connected-bar'):''
+  const banner=testBar()
   if(pro){
     const body=ui.page==='home'||ui.page==='requests'?dashboard():ui.page==='bookings'?bookingsPage(true):
       ui.page==='earnings'?earnings():profile()
@@ -435,17 +469,30 @@ export function sheetView(){
   let title='',body=''
   switch(ui.modal){
     case 'logout':{
-      title=paired?'Disconnect both devices?':'Log out of HelpAura?'
+      title=solo?'End this test?':paired?'Disconnect both devices?':'Log out of HelpAura?'
       body=`<div class="stack logout-check">
-        <p>${paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
-        ${button('confirm-logout',icon('LogOut',18)+(paired?' Disconnect':' Log out'),'primary red wide')}
-        ${button('close',paired?'Stay connected':'Stay signed in','primary outline wide','','autofocus')}
+        <p>${solo?'The temporary jobs, attachments and messages will be cleared.':paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
+        ${button('confirm-logout',icon('LogOut',18)+(solo?' End test':paired?' Disconnect':' Log out'),'primary red wide')}
+        ${button('close',solo?'Continue test':paired?'Stay connected':'Stay signed in','primary outline wide','','autofocus')}
       </div>`
       break
     }
-    case 'pair':{
+    case 'manual-pair':case 'pair':{
       const customer=ui.role==='customer'
       title='Pair two devices'
+      if(wifiAvailable&&ui.modal==='pair'){
+        body=`<div id="pairing" class="stack" data-mode="wifi">
+          <div class="line"><span class="badge">${customer?'Customer':'Worker'}</span> Same Wi-Fi</div>
+          <p>${customer?'Create a private invite. On the other phone, choose I provide a service → Pair two devices and enter this code.':'Ask the customer to choose I need a service → Pair two devices → Create invite. Paste their code below.'}</p>
+          <section class="stack" hidden><label>Private invite<textarea name="outgoing" readonly rows="2"></textarea></label>
+          <button class="copy mediaBtn">Copy code</button></section>
+          <label ${customer?'hidden':''}>Customer’s code<textarea rows="2" name="incoming" maxlength="40" placeholder="Paste invite here" autocapitalize="off" spellcheck="false"></textarea></label>
+          <small role="status">Invite valid for 3 minutes. Only pair with a trusted tester. New jobs, attachments and messages are shared until disconnect.</small>
+          <button class="primary yellow">${customer?'Create invite':'Connect to customer'}</button>
+          ${button('modal:manual-pair','Use manual pairing instead','link center')}
+        </div>`
+        break
+      }
       body=`<div id="pairing" class="stack">
         <p>On the same Wi-Fi, choose Customer on one device and Provider on the other. Tap Pair two devices on both.</p>
         <p>Use test details only. This temporary session shares new jobs, attachments and messages directly with your partner. Disconnecting clears the session.</p>

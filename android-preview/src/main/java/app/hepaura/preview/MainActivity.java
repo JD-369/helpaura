@@ -31,6 +31,46 @@ import java.io.InputStreamReader;
 public final class MainActivity extends Activity {
     private static final String PAGE = "https://appassets.androidplatform.net/index.html";
     private WebView web;
+    private WifiExchange exchange;
+
+    private java.net.InetAddress wifiAddress() {
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        android.net.Network network = cm.getActiveNetwork();
+        android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+        if (caps == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) return null;
+        android.net.LinkProperties props = cm.getLinkProperties(network);
+        if (props != null) for (android.net.LinkAddress addr : props.getLinkAddresses()) {
+            if (addr.getAddress() instanceof java.net.Inet4Address && addr.getAddress().isSiteLocalAddress())
+                return addr.getAddress();
+        }
+        return null;
+    }
+
+    private void stopExchange() {
+        if (exchange != null) exchange.close();
+        exchange = null;
+    }
+
+    private final class PairBridge {
+        @android.webkit.JavascriptInterface public void command(String op, String id, String value) {
+            if (id == null || !id.matches("[a-f0-9]{32}") || value == null || value.length() > 24000) return;
+            runOnUiThread(() -> {
+                if (isDestroyed() || !PAGE.equals(web.getUrl())) return;
+                if ("stop".equals(op)) { stopExchange(); return; }
+                if ("reply".equals(op)) { if (exchange != null) exchange.reply(value); return; }
+                if (!"host".equals(op) && !"join".equals(op)) return;
+                stopExchange();
+                WifiExchange.Listener listener = (event, data) -> runOnUiThread(() -> {
+                    if (!isDestroyed() && PAGE.equals(web.getUrl())) web.evaluateJavascript(
+                        "window.helpAuraPair?.('" + id + "','" + event + "'," + JSONObject.quote(data) + ")", null);
+                });
+                try {
+                    exchange = new WifiExchange(wifiAddress(), listener);
+                    exchange.start("host".equals(op), value);
+                } catch (RuntimeException e) { listener.send("error", ""); }
+            });
+        }
+    }
     private String authOrigin = "";
 
     private boolean isAuthEndpoint(Uri uri) {
@@ -218,6 +258,7 @@ public final class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
         });
+        if (authOrigin.isEmpty()) web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
         web.loadUrl(PAGE);
     }
 
@@ -231,6 +272,7 @@ public final class MainActivity extends Activity {
         if (photoCallback != null) photoCallback.onReceiveValue(null);
         if (pendingMic != null) pendingMic.deny();
         resolvePosition(false);
+        stopExchange();
         web.destroy();
         super.onDestroy();
     }

@@ -3,7 +3,7 @@ import { refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
 export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
 export type Job = {
-  postedAt?:number, completedAt?:number, quotes?:Bid[],selectedQuote?:string,
+  delivery?:'received'|'shown'|'opened', postedAt?:number, completedAt?:number, quotes?:Bid[],selectedQuote?:string,
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
   customer?:string, providerId?:string, schedule?:Schedule, displayTime?:string,
@@ -66,7 +66,9 @@ export function migrate(){
 migrate()
 let lastSnapshot=''
 export let paired=false
-export function startPair(role:Role){
+export let solo=false
+export function startPair(role:Role,onePhone=false){
+  solo=onePhone
   paired=true
   db.users=[account('customer','Demo Customer','',true),account('provider','Demo Provider','',true)]
   for(const user of db.users){user.bookings=[];user.notices=[];user.unread=0}

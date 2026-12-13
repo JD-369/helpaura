@@ -27,6 +27,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test Android pairing transport
+        run: |
+          javac -d "$RUNNER_TEMP" android-preview/src/main/java/app/hepaura/preview/WifiExchange.java tests/WifiExchangeTest.java
+          java -cp "$RUNNER_TEMP" app.hepaura.preview.WifiExchangeTest
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -35,10 +39,10 @@ jobs:
       - name: Prepare preview
         run: |
           mkdir preview
-          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.5.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.5.apk
-          unzip -p preview/HelpAura-1.5.apk assets/index.html | cmp - www/index.html
-          cp www/index.html preview/HelpAura-1.5.html
+          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.6.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.6.apk
+          unzip -p preview/HelpAura-1.6.apk assets/index.html | cmp - www/index.html
+          cp www/index.html preview/HelpAura-1.6.html
       - uses: actions/upload-artifact@v4
         with:
           name: HelpAura-preview
@@ -46,7 +50,7 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: preview/HelpAura-1.5.apk
+          path: preview/HelpAura-1.6.apk
           archive: false
           retention-days: 30
   test:
