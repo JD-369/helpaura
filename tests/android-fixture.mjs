@@ -11,7 +11,13 @@ writeFileSync(main,source.replace(hook,hook+`
         if(m.message().matches("HA_[A-Z_]+"))android.util.Log.i("HelpAuraTest",m.message());
         return true;
     }`))
+const receiver=main.replace('MainActivity','SignInReturnActivity')
+writeFileSync(receiver,readFileSync(receiver,'utf8')
+  .replace('Intent intent = getIntent();','android.util.Log.i("HelpAuraTest","HA_INTENT"); Intent intent = getIntent();')
+  .replace('startActivity(new Intent','android.util.Log.i("HelpAuraTest","HA_CAPTURED"); startActivity(new Intent'))
 function fixture(){
+  window.addEventListener('unhandledrejection',()=>console.log('HA_REJECTED'))
+  window.addEventListener('helpaura-auth',()=>console.log('HA_EVENT'))
   window.addEventListener('error',()=>console.log('HA_SCRIPT_ERROR'))
   const project=document.querySelector('meta[name="otp-origin"]').content
   const verifier='V'.repeat(43)
@@ -30,7 +36,11 @@ function fixture(){
       id:'simulated',email:'tester@example.org',email_confirmed_at:'2026-01-01',identities:[{provider:'google'}]}}))
   }
   const watch=setInterval(()=>{
-    if(document.querySelector('.intro'))console.log('HA_READY')
+    if(document.querySelector('.intro')){
+      console.log('HA_READY')
+      if(!window.HelpAuraGoogle?.pending)console.log('HA_NO_BRIDGE')
+      else if(window.HelpAuraGoogle.pending())console.log('HA_QUEUED')
+    }
     if(document.querySelector('.auth-failed'))console.log('HA_SIGNIN_ERROR')
     if(document.querySelector('.slides')&&calls===1&&!localStorage.getItem(key)&&!window.HelpAuraGoogle.pending()){
       clearInterval(watch)

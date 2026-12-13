@@ -34,7 +34,7 @@ wait_for(){
     if adb logcat -d -s HelpAuraTest:I | grep -Fq "$1"; then echo "PASS $1"; return; fi
     sleep 1
   done
-  adb logcat -d -s HelpAuraTest:I AndroidRuntime:E | tail -40
+  adb logcat -d -s HelpAuraTest:I AndroidRuntime:E | tail -160
   exit 1
 }
 for scenario in warm cold; do

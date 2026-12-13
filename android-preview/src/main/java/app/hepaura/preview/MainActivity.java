@@ -122,23 +122,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // Do not navigate the WebView or interpolate untrusted intent data into JS.
-    private void readLink(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || authOrigin.isEmpty()) return;
-        Uri uri = intent.getData();
-        if (uri == null || !"in.helpaura.mobile".equals(uri.getScheme())
-            || !"auth".equals(uri.getEncodedAuthority()) || !"/finish".equals(uri.getEncodedPath())) return;
-        String code = uri.getQueryParameter("code");
-        String link = "in.helpaura.mobile://auth/finish";
-        if (code != null && code.matches("[a-zA-Z0-9._~-]{16,512}")) link += "?code=" + code;
-        synchronized (this) {
-            authInbox.edit().putString("url", link)
-                .putLong("until", System.currentTimeMillis() + 300000L).apply();
-        }
-        // Do not reprocess a consumed VIEW intent after activity recreation.
-        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
-        notifyAuth();
-    }
     private void notifyAuth() {
         if (web != null && PAGE.equals(web.getUrl()) && !pendingAuth().isEmpty()) {
             web.evaluateJavascript("window.dispatchEvent(new Event('helpaura-auth'))", null);
@@ -150,7 +133,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        readLink(intent);
+        notifyAuth();
     }
     private PermissionRequest pendingMic;
     private ValueCallback<Uri[]> photoCallback;
@@ -343,7 +326,6 @@ public final class MainActivity extends Activity {
         });
         web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
         if (!authOrigin.isEmpty()) web.addJavascriptInterface(new GoogleSignIn(), "HelpAuraGoogle");
-        readLink(getIntent());
         web.loadUrl(PAGE);
     }
 
