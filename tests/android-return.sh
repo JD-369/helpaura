@@ -42,6 +42,7 @@ for scenario in warm cold; do
   adb logcat -c
   adb shell am start -W -n "$app/app.hepaura.preview.MainActivity"
   wait_for HA_READY
+  adb logcat -d -s HelpAuraTest:I | grep HA_LEGACY || true
   adb shell input keyevent HOME
   if [ "$scenario" = cold ]; then adb shell am force-stop "$app"; fi
   adb shell am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'in.helpaura.mobile://auth/finish?code=9de3d245-8479-4231-9549-f4df01d7a7ff'

@@ -733,7 +733,7 @@ type AuthInbox={pending:()=>string,handled:(url:string)=>void}
 const authInbox=(window as Window & {HelpAuraGoogle?:Partial<AuthInbox>}).HelpAuraGoogle
 async function receiveLink(url:string){
   if(!emailLinks||finishingLogin||current()||paired||ui.modal)return
-  try{if(!isAuthReturn(new URL(url)))return}catch{return}
+  if(!isAuthReturn(url))return
   finishingLogin=true
   const flow=loadLink()
   ui.role=flow?.role||ui.role

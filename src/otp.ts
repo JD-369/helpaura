@@ -133,15 +133,18 @@ export async function verifyCode(code:string,expire:()=>void):Promise<Account|un
   if(generation!==attempt)return
   return finishLogin(result,pending,expire)
 }
-export function isAuthReturn(link:URL){
-  return link.protocol==='in.helpaura.mobile:'&&link.host==='auth'&&!link.username&&!link.password&&link.pathname==='/finish'
+// Android WebView can treat an unregistered scheme as an opaque path.
+// Compare the complete registered URI literally before parsing only the query.
+export function isAuthReturn(link:string){
+  return typeof link==='string'&&(link===redirectURL||link.startsWith(redirectURL+'?')||link.startsWith(redirectURL+'#'))
 }
 let exchanging=false
 export async function openEmailLink(url:string,expire:()=>void){
   if(!emailLinks||exchanging||token)return
-  const link=new URL(url)
-  if(!isAuthReturn(link))return
-  const flow=loadLink(),code=link.searchParams.get('code')
+  if(!isAuthReturn(url))return
+  const query=url.slice(redirectURL.length).split('#',1)[0]
+  const codes=new URLSearchParams(query).getAll('code')
+  const flow=loadLink(),code=codes.length===1?codes[0]:null
   if(!flow)throw Error('Start sign-in again on this phone.')
   if(flow.google)void (window as MobileAuth).Capacitor?.Plugins?.Browser?.close().catch(()=>{})
   if(!code||!/^[A-Za-z0-9._~-]{16,512}$/.test(code))throw Error(flow.google?'Google sign-in was cancelled or expired. Try again.':'Link expired or invalid. Request a new email.')

@@ -16,6 +16,11 @@ writeFileSync(receiver,readFileSync(receiver,'utf8')
   .replace('Intent intent = getIntent();','android.util.Log.i("HelpAuraTest","HA_INTENT"); Intent intent = getIntent();')
   .replace('startActivity(new Intent','android.util.Log.i("HelpAuraTest","HA_CAPTURED"); startActivity(new Intent'))
 function fixture(){
+  // Check the former parsing rule on the same Android WebView as the new flow.
+  try{
+    const link=new URL('in.helpaura.mobile://auth/finish?code=synthetic')
+    console.log(link.host==='auth'&&link.pathname==='/finish'?'HA_LEGACY_OK':'HA_LEGACY_REJECTED')
+  }catch{console.log('HA_LEGACY_THROW')}
   window.addEventListener('unhandledrejection',()=>console.log('HA_REJECTED'))
   window.addEventListener('helpaura-auth',()=>console.log('HA_EVENT'))
   window.addEventListener('error',()=>console.log('HA_SCRIPT_ERROR'))

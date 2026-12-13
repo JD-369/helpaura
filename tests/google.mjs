@@ -56,6 +56,9 @@ try{
   }
   await launch()
   await deliver('in.helpaura.mobile://auth/callback?code='+code)
+  for(const foreign of ['https://auth/finish',callback+'-wrong',callback+'/extra','in.helpaura.mobile://user@auth/finish']){
+    await deliver(foreign+'?code='+code)
+  }
   assert.equal(requests.length,0)
   await deliver(callback+'?error=access_denied')
   await page.getByText(/cancelled or expired/).waitFor()
@@ -64,6 +67,16 @@ try{
   await deliver()
   await page.getByText(/Google could not verify/).waitFor()
   valid=true
+  // Simulate Android WebViews that cannot parse custom schemes as hierarchical URLs.
+  await page.evaluate(()=>{
+    const Original=window.URL
+    window.URL=class extends Original {
+      constructor(input,base){
+        if(String(input).startsWith('in.helpaura.mobile:'))throw Error('Unsupported custom scheme')
+        super(input,base)
+      }
+    }
+  })
   await launch()
   await page.evaluate(url=>{
     localStorage.setItem('android-test-return',url)
