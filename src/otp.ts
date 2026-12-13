@@ -24,6 +24,10 @@ export type Method='email'|'phone'
 export type Challenge={method:Method,contact:string,role:Role}
 export let challenge:Challenge|undefined
 let generation=0,token='',expiryTimer=0
+// Only the signed-in mobile build shares work. Never use the demo endpoint override for a bearer.
+export function workSession(){
+  return emailLinks&&token?{origin:project,key:publicKey,bearer:token}:undefined
+}
 const cooldowns=new Map<string,number>()
 export function resetCode(){
   generation++

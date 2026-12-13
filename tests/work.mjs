@@ -1,0 +1,117 @@
+import {chromium} from 'playwright'
+import {readFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import assert from 'node:assert/strict'
+
+// CI only. No external database or live Supabase project is used.
+const sql=input=>execFileSync('psql',['-X','-qAt','-v','ON_ERROR_STOP=1','-d','helpaura_ci'],{
+  input,encoding:'utf8',stdio:['pipe','pipe','pipe']
+}).trim()
+// Disposable auth fixtures. The hosted database never sees these identities.
+sql(`create schema auth;
+create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+create function auth.uid() returns uuid language sql as $$ select current_setting('request.jwt.claim.sub',true)::uuid $$;
+`+readFileSync('supabase/work.sql','utf8'))
+const user=n=>'00000000-0000-4000-8000-00000000000'+n
+sql(`insert into auth.users select ('00000000-0000-4000-8000-00000000000'||n)::uuid,
+      'test'||n||'@example.org', now() from generate_series(1,4) n;
+    insert into helpaura_private.pilot_members(email) select email from auth.users where email<>'test4@example.org';`)
+function rpc(n,role,action='sync',payload={},revision=-1){
+  const arg=x=>"convert_from(decode('"+Buffer.from(String(x)).toString('hex')+"','hex'),'UTF8')"
+  const args=[arg(role),arg(action),arg(JSON.stringify(payload))+'::jsonb',Number(revision)]
+  return JSON.parse(sql("set role authenticated;set request.jwt.claim.sub='"+user(n)+"';select public.helpaura_work("+args.join(',')+');'))
+}
+assert.throws(()=>sql("set role anon; select public.helpaura_work('customer','sync')"))
+assert.throws(()=>sql('set role authenticated; select * from helpaura_private.pilot_jobs'))
+assert.throws(()=>rpc(4,'provider'))
+const id='a'.repeat(32),bid='b'.repeat(32),online={online:true}
+const post={id,category:'cleaning',title:'Clean',address:'Sample unit',schedule:{start:'2027-06-01T10:00',end:'2027-06-02T10:00',rate:350}}
+const customer=(...a)=>rpc(1,'customer',...a)
+const worker=(...a)=>rpc(2,'provider',...a)
+const second=(...a)=>rpc(3,'provider',...a)
+assert.equal(customer('post',post).jobs[0].budget,8400)
+assert.equal(worker().jobs[0].address,'Shared after acceptance')
+assert.throws(()=>worker('bid',{id,bid,rate:490}))
+assert.equal(rpc(3,'customer').jobs.length,0)
+assert.throws(()=>rpc(3,'customer','cancel',{id,reason:'other',travel:0}))
+worker('presence',online)
+second('presence',online)
+worker('bid',{id,bid,rate:490})
+assert.equal(second().jobs[0].quotes.length,0)
+second('bid',{id,bid:'c'.repeat(32),rate:510})
+assert.equal(customer().jobs[0].quotes.length,2)
+assert.equal(customer('choose',{id,bid}).jobs[0].budget,11760)
+assert.equal(second().jobs.length,0)
+assert.throws(()=>second('depart',{id}))
+assert.equal(worker().jobs[0].address,post.address)
+const direct={...post,id:'d'.repeat(32),category:'plumber',providerId:sql('select handle from helpaura_private.pilot_workers where uid=\''+user(2)+'\'')}
+customer('post',direct)
+assert.equal(second().jobs.length,0)
+worker('accept',{id:direct.id})
+worker('message',{id:direct.id,text:'Hello'})
+assert.equal(customer().jobs[0].messages[0].text,'Hello')
+worker('presence',{online:false})
+second('presence',{online:false})
+console.log('PASS signed-in isolation, multi-worker quotes, offline gating, direct booking and chat')
+const browser=await chromium.launch()
+const html=readFileSync('www/index.html','utf8')
+const errors=[]
+const click=(page,act)=>page.locator('[data-act="'+act+'"]').first().click()
+const submit=(page,id)=>page.locator('#'+id+' button[type=submit]').click()
+const origin=readFileSync('www/auth-origin.txt','utf8').trim()
+async function open(role,n){
+  const page=await browser.newPage({viewport:{width:360,height:740}})
+  page.setDefaultTimeout(15000)
+  page.on('pageerror',e=>errors.push(String(e)))
+  await page.addInitScript(()=>{window.HelpAuraGoogle={open(value){window.challengeSent=value}}})
+  await page.route('**/*',async route=>{
+    const req=route.request()
+    if(req.url()==='https://test.invalid/')return route.fulfill({body:html,contentType:'text/html'})
+    const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,content-type,authorization','access-control-allow-methods':'POST,OPTIONS'}
+    if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+    if(req.url()===origin+'/auth/v1/token?grant_type=pkce')return route.fulfill({headers,json:{
+      access_token:'simulated-'+n,expires_in:3600,user:{email:'test'+n+'@example.org',id:user(n),
+      email_confirmed_at:'2026-01-01',identities:[{provider:'google'}]}}})
+    if(req.url()!==origin+'/rest/v1/rpc/helpaura_work')return route.abort()
+    try{
+      assert.equal(req.headers().authorization,'Bearer simulated-'+n)
+      const {p_role,p_action,p_payload,p_revision,p_code}=req.postDataJSON()
+      assert.equal(p_role,role)
+      assert.equal(p_code,undefined)
+      assert.ok(!('phone' in p_payload))
+      return route.fulfill({headers,json:rpc(n,p_role,p_action,p_payload,p_revision)})
+    }catch(e){errors.push(String(e.stderr||e));return route.fulfill({headers,status:400,json:{}})}
+  })
+  await page.goto('https://test.invalid/')
+  await click(page,'step:2');await click(page,'role:'+role);await click(page,'google')
+  await page.waitForFunction(()=>window.challengeSent)
+  await page.evaluate(()=>window.helpAuraEmail('in.helpaura.mobile://auth/finish?code=9de3d245-8479-4231-9549-f4df01d7a7ff'))
+  await page.getByText(/^Connected ·/).waitFor()
+  return page
+}
+try{
+  const c=await open('customer',1),p=await open('provider',2)
+  await click(p,'online')
+  await c.getByText('Connected · Worker online').waitFor()
+  await click(c,'tab:post')
+  await c.fill('[name=title]','Repair kitchen tap')
+  await c.fill('[name=details]','Loose tap')
+  await c.fill('[name=address]','Test suite')
+  await submit(c,'post')
+  await p.getByText('Repair kitchen tap').waitFor()
+  await click(c,'tab:emergency');await click(c,'sample-issue');await submit(c,'post')
+  await p.locator('#urgent-popup').waitFor()
+  await p.locator('[data-act^="open-urgent:"]').click()
+  await c.getByText('Worker opened your request').waitFor()
+  assert.equal(second().jobs.find(j=>j.urgent).delivery,null)
+  await p.locator('.job').filter({hasText:'Burst pipe'}).getByText('Send quote').click()
+  await p.locator('[name=rate]').fill('500');await submit(p,'bid')
+  await click(c,'requests')
+  await c.getByText('Choose Service provider').click();await submit(c,'choose')
+  await click(p,'tab:bookings')
+  await p.locator('.job').filter({hasText:'Burst pipe'}).getByText('Start journey').click()
+  await p.getByText('Mark complete').click()
+  await c.locator('.job').filter({hasText:'Burst pipe'}).getByText('Completed').waitFor()
+  assert.deepEqual(errors,[])
+  console.log('PASS two signed-in browser sessions backed by PostgreSQL: alert, receipt, quote and completion')
+}finally{await browser.close()}

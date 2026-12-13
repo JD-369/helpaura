@@ -34,3 +34,11 @@ if(auth.external.google){
   assert.equal(target.searchParams.get('prompt'),'select_account')
   console.log('PASS live Supabase redirect to Google account chooser')
 }
+
+const work=await fetch(url+'/rest/v1/rpc/helpaura_work',{
+  method:'POST',headers:{apikey:key,'Content-Type':'application/json'},
+  body:JSON.stringify({p_role:'customer',p_action:'sync'}),
+  redirect:'error',signal:AbortSignal.timeout(10000)
+})
+assert.ok([401,403].includes(work.status),'Signed-in endpoint returned '+work.status)
+console.log('PASS hosted job sync rejects unsigned clients')

@@ -1,10 +1,10 @@
-import { inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
+import { connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced } from './motion.ts'
 import { loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
-import { solo, paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
+import { sharedWork, solo, paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
 import { leavePair, pairing, sendPair } from './pair.ts'
 import { checkUrgent, hideUrgent, enableChime } from './urgent.ts'
 import { proofTypes } from './views.ts'
@@ -120,12 +120,14 @@ function disconnectPair(){
   location.reload()
 }
 function start(user?:Account){
+  if(!user&&sharedWork)leaveCloud()
   if(!user)signOutCode()
   else resetCode()
   if(!user&&paired)return disconnectPair()
   endCall()
   db.session=user?.id||''
   migrate()
+  if(user?.verifiedId&&emailLinks)connectWork(refreshWork)
   Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,localLogin:false,authMethod:'email',query:'',category:'',offer:0,requests:false,posted:'',past:false,trade:'plumber'})
   render()
 }
@@ -200,7 +202,7 @@ function handle(action:string,el:HTMLElement){
       return
     }
     case 'sample-issue':{
-      if(!paired||ui.page!=='emergency')return
+      if(!(paired||sharedWork)||ui.page!=='emergency')return
       for(const [key,sample] of Object.entries({details:'Burst pipe under the sink',address:'Test flat 4, Kochi',phone:'0000000000'})){
         const field=root.querySelector<HTMLInputElement>('#post [name="'+key+'"]')
         if(field&&!field.value.trim())field.value=sample
@@ -427,22 +429,23 @@ async function submitCode(form:HTMLFormElement,resend=false){
     refreshCodeTimer()
   }
 }
+function refreshWork(){
+  refreshDelivery()
+  updateSession()
+  checkUrgent()
+}
 async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
   const j=getJob()
   if(form.id==='cloud-login'){
     const role=current()?.role||ui.role
-    const user=await connectCloud(form,role,()=>{
-      refreshDelivery()
-      updateSession()
-      checkUrgent()
-    })
+    const user=await connectCloud(form,role,refreshWork)
     if(user)start(user)
     return
   }
   if(form.id==='book'||form.id==='post'){
     const direct=form.id==='book',urgent=!direct&&ui.page==='emergency'
     const p=selected(),id=uid()
-    if(direct&&!p.available)throw Error('Provider unavailable.')
+    if(direct&&!p?.available)throw Error('Provider unavailable.')
     if(urgent)expiration(Number(value('expiry')))
     const schedule=urgent?undefined:formPrice(form).schedule
     if(direct&&schedule&&db.jobs.some(job=>job.providerId===p.id&&!archived(job)&&job.schedule&&
@@ -787,7 +790,7 @@ if(emailLinks){
 }
 
 window.addEventListener('storage',e=>{
-  if(paired||e.key!==storageKey||!e.newValue)return
+  if(sharedWork||paired||e.key!==storageKey||!e.newValue)return
   reloadStore(e.newValue)
   updateSession()
 })
@@ -809,7 +812,9 @@ function updateSession(){
   }
   if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread'].includes(ui.modal))return render(true)
   if(ui.modal||root.querySelector('form'))return
-  if(ui.page==='bookings'||ui.page==='detail'||ui.requests||current().role==='provider')render(true)
+  if(sharedWork&&ui.page==='detail'&&!selected())ui.page='home'
+  if(ui.page==='bookings'||ui.page==='detail'||ui.requests||current().role==='provider'||
+     sharedWork&&['home','favorites','emergency'].includes(ui.page))render(true)
 }
 type Drag={x:number,y:number,start:number,area:string,panel:HTMLElement,offset:number}
 let touch:Drag|undefined

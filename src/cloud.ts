@@ -1,7 +1,12 @@
-import { db, startPair, type Role, type Job } from './model.ts'
+import { workSession } from './otp.ts'
+import { providers, categories } from './data.ts'
+import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
-type CloudConfig={origin:string,key:string,code:string,role:Role}
-type Snapshot={revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role}
+type Snapshot={workers?:{id:string,name:string,trade:string,available:boolean}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+const examples=providers.slice()
+let syncNotice='',availableNow=false
+export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
 let connection:CloudConfig|undefined
 let revision=-1,connectedTimer=0,cloudQueue=Promise.resolve()
 export const inCloud=()=>!!connection
@@ -15,19 +20,24 @@ export function cloudSettings(){
   return testProject
 }
 export function cloudStatus(label?:string){
-  const worker=db.users.find(a=>a.role==='provider')
   const status=document.querySelector<HTMLElement>('[data-cloud-state]')
-  if(status)status.textContent=label||('Supabase · '+(db.session==='provider'?'Worker':'Worker '+(worker?.online?'online':'offline')))
+  if(sharedWork){
+    if(label)syncNotice=label
+    if(status)status.textContent=syncNotice||('Connected · '+(current()?.role==='provider'?
+      (availableNow?'Online':'Offline'):(availableNow?'Worker online':'No workers online')))
+  }else if(status)status.textContent=label||('Supabase · '+(db.session==='provider'?'Worker':'Worker '+(workerPresent()?'online':'offline')))
 }
 async function cloudRequest(config:CloudConfig,action:string,payload:object,last:number){
   const controller=new AbortController()
   const timeout=window.setTimeout(()=>controller.abort(),12000)
   try{
-    const res=await fetch(config.origin+'/rest/v1/rpc/helpaura_test',{
-      method:'POST',headers:{apikey:config.key,'Content-Type':'application/json'},
+    const res=await fetch(config.origin+'/rest/v1/rpc/'+(config.bearer?'helpaura_work':'helpaura_test'),{
+      method:'POST',headers:{apikey:config.key,...(config.bearer?{Authorization:'Bearer '+config.bearer}:{}),'Content-Type':'application/json'},
       body:JSON.stringify({p_code:config.code,p_role:config.role,p_action:action,p_payload:payload,p_revision:last}),
       signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'
     })
+    if(config.bearer&&res.status===403)throw Error('This account needs pilot access.')
+    if(config.bearer&&res.status===401)throw Error('Session expired. Log in again.')
     if(res.status===404)throw Error('Run the HelpAura setup SQL in this project first.')
     if(res.status===401||res.status===403)throw Error('Check the publishable key and your role’s test code. Codes expire after 7 days.')
     if(!res.ok)throw Error('Change not confirmed. Check job status and try again.')
@@ -40,6 +50,37 @@ async function cloudRequest(config:CloudConfig,action:string,payload:object,last
   }finally{clearTimeout(timeout)}
 }
 function applySnapshot(data:Snapshot){
+  if(sharedWork){
+    const user=current()
+    const changed=availableNow!==data.online||data.revision!==revision
+    availableNow=data.online
+    syncNotice=''
+    if(user.role==='provider')user.online=data.online
+    if(data.jobs){
+      revision=data.revision
+      // The server projects one participant's jobs. Keep device-local profile IDs off the wire.
+      for(const j of data.jobs){
+        if(user.role==='customer')j.owner=user.id
+        else {
+          if(j.assigned)j.assigned=user.id
+          for(const q of j.quotes||[])q.provider=user.id
+          if(j.delivery&&!user.alerted?.includes(j.id))(user.alerted??=[]).push(j.id)
+        }
+        for(const m of j.messages||[])if(m.sender===user.role)m.sender=user.id
+      }
+      db.jobs=data.jobs
+      if(data.workers){
+        providers.splice(0,providers.length,...data.workers.map(w=>({
+          id:w.id,name:w.name,category:w.trade,job:categories.find(c=>c.id===w.trade)?.label||'Service provider',
+          price:350,priceUnit:'hour',location:'HelpAura pilot',distanceKm:0,available:w.available,
+          experienceYears:0,jobsDone:0,verified:false,rating:0,reviewCount:0,skills:[],reviews:[],
+          description:'Book this worker directly or post a request to compare quotes.'
+        })))
+      }
+    }
+    cloudStatus()
+    return changed
+  }
   const worker=db.users.find(a=>a.role==='provider')!
   const online=data.online&&(db.session==='provider'||data.present)
   const changed=worker.online!==online||data.revision!==revision
@@ -59,12 +100,39 @@ export function cloudAction(action:string,payload:object={}){
   const config=connection
   const op=cloudQueue.then(async()=>{
     if(!config||config!==connection)throw Error('Reconnect to Supabase.')
-    const snapshot=await cloudRequest(config,action,payload,revision)
+    const profile=config.bearer?{name:current().name,trade:current().trade}:undefined
+    const snapshot=await cloudRequest(config,action,{...payload,...profile},revision)
     if(config!==connection)throw Error('Test disconnected.')
     return applySnapshot(snapshot)
   })
   cloudQueue=op.then(()=>{},()=>{})
   return op
+}
+export function connectWork(refresh:()=>void){
+  const session=workSession()
+  if(!session)return
+  const user=current(),config={...session,role:user.role}
+  connection=config
+  revision=-1
+  syncNotice='Connecting…'
+  availableNow=false
+  useSharedWork(true)
+  providers.splice(0)
+  if(user.role==='provider')user.online=false
+  async function poll(){
+    if(config!==connection)return
+    if(!document.hidden){
+      try{
+        if(await cloudAction('sync'))refresh()
+      }catch(e){
+        if(config!==connection)return
+        const message=(e as Error).message
+        cloudStatus(/pilot access|Session expired/.test(message)?message:'Sync paused · Retrying…')
+      }
+    }
+    if(config===connection)connectedTimer=window.setTimeout(poll,2000)
+  }
+  void poll()
 }
 export async function connectCloud(form:HTMLFormElement,role:Role,refresh:()=>void){
   const data=new FormData(form)
@@ -100,6 +168,11 @@ export function leaveCloud(){
   if(!config)return
   connection=undefined
   clearTimeout(connectedTimer)
+  revision=-1
+  if(sharedWork){
+    useSharedWork(false)
+    providers.splice(0,providers.length,...examples)
+  }
   if(config.role==='provider')void cloudRequest(config,'presence',{online:false},revision).catch(()=>{})
 }
 export function cloudReceipt(id:string,status:'shown'|'opened'){

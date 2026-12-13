@@ -65,6 +65,11 @@ export function migrate(){
 }
 migrate()
 let lastSnapshot=''
+export let sharedWork=false
+export function useSharedWork(enabled:boolean){
+  sharedWork=enabled
+  db.jobs=[]
+}
 export let paired=false
 export let solo=false
 export function startPair(role:Role,onePhone=false){
@@ -80,7 +85,7 @@ export function save(){
   if(paired)return true
   try {
     if(!authOrigin)sessionStorage.setItem(key,db.session)
-    const raw=JSON.stringify(authOrigin?{...db,session:''}:db)
+    const raw=JSON.stringify(authOrigin?{...db,jobs:sharedWork?[]:db.jobs,session:''}:db)
     if(lastSnapshot!==raw)localStorage.setItem(key,raw)
     lastSnapshot=raw
     return true
@@ -106,7 +111,7 @@ export function canContact(j:Job|undefined){
 }
 export function canAccept(j:Job,u:Account){
   return u.role==='provider'&&!archived(j)&&!expired(j)&&!j.assigned&&
-    (u.id==='provider'||(!j.providerId&&j.category===u.trade))
+    (sharedWork||u.id==='provider'||(!j.providerId&&j.category===u.trade))
 }
 export function canQuote(j:Job){
   return !j.providerId&&j.owner!=='sample'&&!j.assigned&&!archived(j)&&!expired(j)

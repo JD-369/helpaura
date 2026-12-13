@@ -1,4 +1,4 @@
-import { inCloud, cloudSettings } from './cloud.ts'
+import { workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
 import { canQuote } from './model.ts'
@@ -6,7 +6,7 @@ import { categories, providers, locations, transactions, getInitials, formatPric
 import { icons } from './icons.ts'
 import { refundFor, travelDeduction, durationText } from './pricing.ts'
 import { wifiAvailable } from './pair.ts'
-import { solo, paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
+import { sharedWork, solo, paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
 
 export const ui = {
   page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false, localLogin:false, authMethod:'email' as Method,
@@ -20,7 +20,7 @@ export const button=(action:string,content:string,cls='',label='',attr='')=>`<bu
 const circle=(action:string,name:string,label:string)=>button(action,icon(name),'round',label)
 const header=(title:string,back='',right='')=>`<header>${back?circle(back,'ArrowLeft','Go back'):''}<h1>${title}</h1>${right}</header>`
 const avatar=(name:string,cls='')=>`<span class="avatar tone${name.length%3} ${cls}">${esc(getInitials(name))}</span>`
-const rating=(p:Provider)=>`<span class="line">${icon('Star',16,'gold fill')} ${p.rating.toFixed(1)} <span class="muted">/5</span></span>`
+const rating=(p:Provider)=>sharedWork?'<span>Test profile</span>':`<span class="line">${icon('Star',16,'gold fill')} ${p.rating.toFixed(1)} <span class="muted">/5</span></span>`
 const verified=(p:Provider)=>p.verified?`<span aria-label="Verified">${icon('BadgeCheck',17,'gold')}</span>`:''
 const price=(p:Provider)=>`<strong>${formatPrice(p.price)}</strong><span class="muted">/${p.priceUnit}</span>`
 const empty=(text:string)=>`<p class="empty">${text}</p>`
@@ -89,7 +89,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.11</p></main>`
+      <p class="note">HelpAura 1.12</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -129,16 +129,16 @@ function login(){
 }
 function card(p:Provider){
   return button('provider:'+p.id,`<span class="row top">${avatar(p.name)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
-  <span><strong class="line">${p.name} ${verified(p)}</strong><small>${p.job}</small></span>
-  <span class="line tiny muted">${icon('MapPin',14)} ${p.location} · ${p.distanceKm} km</span>
+  <span><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${p.job}</small></span>
+  <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?p.location:p.location+' · '+p.distanceKm+' km'}</span>
   <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
 }
 export function results(){
-  const u=current(), filtered=providers.filter(p=>u.city===locations[0] && (!ui.category||p.category===ui.category) &&
+  const u=current(), filtered=providers.filter(p=>(sharedWork||u.city===locations[0]) && (!ui.category||p.category===ui.category) &&
     [p.name,p.job,p.location,...p.skills].join(' ').toLowerCase().includes(ui.query.trim().toLowerCase()))
   const title=categories.find(c=>c.id===ui.category)?.label
-  return `<div class="row"><h2>${title?title+' services':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
-  ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')+button('request','Post a job'+icon('ArrowRight',16),'link line center wide')}`
+  return `<div class="row"><h2>${title?title+' services':sharedWork?'Pilot providers':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
+  ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(sharedWork?'No matching workers yet. Post a request or ask a tester to sign in as a provider.':u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')+button('request','Post a job'+icon('ArrowRight',16),'link line center wide')}`
 }
 
 export const rateFor=(id:string)=>providers.find(p=>p.category===id)?.price||350
@@ -247,7 +247,7 @@ function contactButtons(j:Job){
 }
 function thread(j:Job){
   return `<small>${esc(j.title)} · ${jobStatus(j)}</small>
-    <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message or record a voice note.</small>'}</div>
+    <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message.</small>'}</div>
     <form id="thread">${inCloud()?'':voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
     <div class="error" role="alert"></div></form>
     ${solo||inCloud()?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
@@ -277,15 +277,15 @@ function detail(){
   const active=db.jobs.find(j=>j.providerId===ui.provider&&j.owner===db.session&&canContact(j))
   const p=selected(), fav=current().favorites.includes(p.id)
   return `<main>${header('Provider profile','back',button('favorite',icon('Heart',20,fav?'fill danger':''),'round',fav?'Remove from favourites':'Add to favourites',`aria-pressed="${fav}"`))}
-  <div class="stack spaced inset"><section class="dark profileHero">${avatar(p.name,'large')}<h2 class="line">${p.name} ${verified(p)}</h2>
-  <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${p.location} · ${p.distanceKm} km away</p>
+  <div class="stack spaced inset"><section class="dark profileHero">${avatar(p.name,'large')}<h2 class="line">${esc(p.name)} ${verified(p)}</h2>
+  <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${sharedWork?p.location:p.location+' · '+p.distanceKm+' km away'}</p>
   ${p.pcc?`<div class="pcc line">${icon('ShieldCheck',16)} Police clearance certificate (PCC)</div>`:''}
-  ${stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
+  ${sharedWork?'':stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
   <section><h3>About the work</h3><p>${p.description}</p><div class="chips">${p.skills.map(s=>`<span>${s}</span>`).join('')}</div></section>
-  ${active?contactButtons(active):`<div class="card row"><div><small>Starting price</small>${price(p)}</div>${button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>`}
+  ${active?contactButtons(active):`<div class="card row"><div><small>Starting price</small>${price(p)}</div>${sharedWork?'<small>Chat opens after acceptance</small>':button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>`}
   <section class="stack"><div class="row"><h3>Ratings &amp; reviews</h3><span class="line">${rating(p)} (${p.reviewCount})</span></div>
   ${p.reviews.map(r=>`<article class="card"><div class="row"><strong>${r.author}</strong><small>${r.date}</small></div><div class="line stars">${[1,2,3,4,5].map(n=>icon('Star',14,n<=r.rating?'gold fill':'muted')).join('')}</div><p>${r.text}</p></article>`).join('')}</section></div></main>
-  <footer class="row"><div><small>Per hour</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+p.name.split(' ')[0]:'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
+  <footer class="row"><div><small>Per hour</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+esc(p.name.split(' ')[0]):'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
 }
 function bookingsPage(pro=false){
   const jobs=db.jobs.filter(j=>pro?j.assigned===db.session:j.owner===db.session&&j.providerId)
@@ -307,16 +307,17 @@ function bookingsPage(pro=false){
 export function deliveryText(j:Job){
   if(j.delivery==='opened')return 'Worker opened your request'
   if(j.delivery==='shown')return 'Alert displayed on the worker’s screen'
-  if(!db.users.find(u=>u.role==='provider')?.online)return 'Worker offline · Waiting for them to go online'
+  if(!workerPresent())return 'Worker offline · Waiting for them to go online'
   if(inCloud()&&!j.delivery)return 'Saved to Supabase · Waiting for the worker'
   if(solo)return 'Switch to the worker to see the alert'
   return j.delivery==='received'?'Delivered · Waiting for the worker’s screen':'Waiting for delivery confirmation…'
 }
 function receipt(j:Job){
-  return paired&&j.urgent&&!archived(j)&&!j.assigned?
+  return (paired||sharedWork)&&j.urgent&&!archived(j)&&!j.assigned?
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.12</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -339,9 +340,9 @@ function post(urgent:boolean){
   if(ui.posted&&db.jobs.some(j=>j.id===ui.posted)) return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
   ${receipt(db.jobs.find(j=>j.id===ui.posted)!)}
   ${solo?button('swap','Open worker screen','primary yellow wide'):''}
-  <p>${paired?(urgent?(solo?'Your test stays on this phone.':'Keep both screens active during the test.'):'Shared with your test worker.'):'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('requests','View my requests','primary wide')}${button('again','Post another','link')}</div>`
-  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${paired?(solo?'This test stays on this phone.':'Shared with your paired provider only.'):'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
-  ${urgent&&paired?button('sample-issue','Fill sample emergency','mediaBtn center wide'):''}
+  <p>${sharedWork?'Shared with pilot providers. Check My requests for quotes.':paired?(urgent?(solo?'Your test stays on this phone.':'Keep both screens active during the test.'):'Shared with your test worker.'):'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('requests','View my requests','primary wide')}${button('again','Post another','link')}</div>`
+  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${sharedWork?'Online pilot workers can receive this alert while the app is open.':paired?(solo?'This test stays on this phone.':'Shared with your paired provider only.'):'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
+  ${urgent&&(paired||sharedWork)?button('sample-issue','Fill sample emergency','mediaBtn center wide'):''}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
   ${descriptionFields(urgent)}
@@ -365,7 +366,7 @@ function profile(){
   ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
   <div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+(inCloud()?' Disconnect':' Log out'),'primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
+  ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
   ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
   <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
@@ -382,11 +383,12 @@ function profile(){
     ${button('back','Keep my account','link center')}</form>`
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
-  if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${p.name}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
+  if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${esc(p.name)}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
   if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
-  if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
+  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests. Addresses and chat are shared with the accepted worker. Worker names and availability are visible to pilot customers. The database owner controls removal of records.</p>'
+  else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
   if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
@@ -411,7 +413,7 @@ function jobCard(j:Job,pro:boolean){
     ${button('',!j.assigned?(canQuote(j)?'Send quote':j.providerId?'Accept booking':'Accept job'):'Job unavailable','primary wide','','disabled')}</article>`
   const direct=!!j.providerId
   const participant=pro?esc(owner?.name||j.customer||'Customer'):esc(providerName(j))
-  const title=pro&&direct?'For '+esc(providerName(j)):categoryName(j.category)
+  const title=pro&&direct&&!sharedWork?'For '+esc(providerName(j)):categoryName(j.category)
   const s=j.schedule
   const date=s?`${displayDate(s.start.slice(0,10))} · ${s.start.slice(11)}`:j.displayTime?j.date+' · '+j.displayTime:j.date?displayDate(j.date):''
   const end=s?`${displayDate(s.end.slice(0,10))} · ${s.end.slice(11)}`:''
@@ -423,7 +425,7 @@ function jobCard(j:Job,pro:boolean){
     }else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
     else if(!j.departed)action=button('depart:'+j.id,icon('MapPin',18)+' Start journey','primary yellow wide')
     else action=button('complete:'+j.id,'Mark complete','primary wide')
-  }else if(!pro&&j.providerId)action=button('provider:'+j.providerId,'Book again','link')
+  }else if(!pro&&j.providerId&&providers.some(p=>p.id===j.providerId))action=button('provider:'+j.providerId,'Book again','link')
   return `<article data-job="${esc(j.id)}" class="card stack job ${j.urgent?'urgent':''}">
   <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
   <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
@@ -506,9 +508,9 @@ export function sheetView(){
   let title='',body=''
   switch(ui.modal){
     case 'logout':{
-      title=inCloud()?'Disconnect from Supabase?':solo?'End this test?':paired?'Disconnect both devices?':'Log out of HelpAura?'
+      title=inCloud()&&!sharedWork?'Disconnect from Supabase?':solo?'End this test?':paired?'Disconnect both devices?':'Log out of HelpAura?'
       body=`<div class="stack logout-check">
-        <p>${inCloud()?'Your test jobs remain in Supabase. Reconnect with your private code to resume.':solo?'The temporary jobs, attachments and messages will be cleared.':paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
+        <p>${sharedWork?'Your jobs will be here when you sign in again.':inCloud()?'Your test jobs remain in Supabase. Reconnect with your private code to resume.':solo?'The temporary jobs, attachments and messages will be cleared.':paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
         ${button('confirm-logout',icon('LogOut',18)+(solo?' End test':paired?' Disconnect':' Log out'),'primary red wide')}
         ${button('close',solo?'Continue test':paired?'Stay connected':'Stay signed in','primary outline wide','','autofocus')}
       </div>`
@@ -574,20 +576,20 @@ export function sheetView(){
     case 'edit':title='Edit profile';body=editProfile();break
     case 'thread':{
       const j=getJob()!
-      title=esc(j.owner===db.session?providerName(j):db.users.find(a=>a.id===j.owner)?.name||'Customer')
+      title=esc(j.owner===db.session?providerName(j):db.users.find(a=>a.id===j.owner)?.name||j.customer||'Customer')
       body=thread(j)
       break
     }
     case 'book':
-      title='Book '+p.name
+      title='Book '+esc(p.name)
       body=`<form id="book">${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
-      ${cancelInfo}<small>Demo only. The provider must accept before you can call or send voice messages.</small>${submit('Confirm booking','yellow')}</form>`
+      ${cancelInfo}<small>${inCloud()?'Text chat opens when the worker accepts.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit('Confirm booking','yellow')}</form>`
       break
     case 'chat':{
       const active=db.jobs.find(j=>j.providerId===p.id&&j.owner===u.id&&canContact(j))
       if(active){ui.target=active.id;ui.modal='thread';return sheetView()}
-      title=p.name
-      body=`<small>Demo chat · Calls and voice messages unlock after acceptance.</small><div class="messages"><span>Hi! I’m ${p.name.split(' ')[0]}. How can I help you today?</span>
+      title=esc(p.name)
+      body=`<small>Demo chat · Calls and voice messages unlock after acceptance.</small><div class="messages"><span>Hi! I’m ${esc(p.name.split(' ')[0])}. How can I help you today?</span>
       ${(u.chats[p.id]||[]).map(m=>`<span class="${m.mine?'mine':''}">${esc(m.text)}</span>`).join('')}</div>
       <form id="chat"><div class="line"><input name="message" placeholder="Message" aria-label="Message" required maxlength="600" autocomplete="off"><button aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div><div class="error" role="alert"></div></form>`
       break

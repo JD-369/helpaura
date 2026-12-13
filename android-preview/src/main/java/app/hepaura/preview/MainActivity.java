@@ -312,7 +312,9 @@ public final class MainActivity extends Activity {
                 Uri uri = req.getUrl();
                 if (!req.isForMainFrame() && "https".equals(uri.getScheme()) && uri.getAuthority() != null
                     && uri.getAuthority().matches("[a-z0-9]{3,64}[.]supabase[.]co")
-                    && "/rest/v1/rpc/helpaura_test".equals(uri.getPath())
+                    && ("/rest/v1/rpc/helpaura_test".equals(uri.getPath())
+                        || ("/rest/v1/rpc/helpaura_work".equals(uri.getPath())
+                            && authOrigin.equals("https://" + uri.getAuthority())))
                     && ("POST".equals(req.getMethod()) || "OPTIONS".equals(req.getMethod()))) return null;
                 if ((ORIGIN + "/reverse").equals(req.getUrl().buildUpon().clearQuery().build().toString()))
                     return reverseAddress(req.getUrl());
