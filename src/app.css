@@ -391,3 +391,8 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 
 .test-options .cloud-btn{color:#07553d;background:#dff6ec}
 #cloud-login small{line-height:1.5}
+
+.cloud-project{background:var(--light);padding:12px 14px;border-radius:16px}
+.cloud-project summary{cursor:pointer;font-weight:600}
+.cloud-project label{margin-top:12px}
+#cloud-login [name=access]{font-size:16px}

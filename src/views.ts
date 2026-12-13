@@ -489,10 +489,12 @@ export function sheetView(){
       title='Supabase test'
       body=`<form id="cloud-login" autocomplete="off">
         <div><span class="badge">${role==='customer'?'Customer':'Worker'}</span></div>
-        <p>Use your HelpAura project and the ${role==='customer'?'customer_code':'worker_code'} from the SQL setup. The two phones can use different networks.</p>
-        ${field('origin','Project URL','https://project.supabase.co','url',`value="${esc(settings.origin||'https://dznpdggejkekwlmmibtc.supabase.co')}" autocapitalize="none"`)}
+        <p>Enter your private ${role==='customer'?'customer':'worker'} code. Both phones can use different networks. Keep the worker app open to receive alerts.</p>
+        <details class="cloud-project"><summary>Project settings</summary>
+        ${field('origin','Project URL','https://project.supabase.co','url',`value="${esc(settings.origin)}" autocapitalize="none"`)}
         ${field('publicKey','Publishable key','sb_publishable_…','text',`value="${esc(settings.key)}" autocapitalize="none" spellcheck="false"`)}
-        ${field('access','Private test code','Paste your role code','password','autocomplete="off" autocapitalize="none"')}
+        </details>
+        ${field('access',role==='customer'?'Customer code':'Worker code','Paste your private code','password','autocomplete="off" autocapitalize="none" spellcheck="false"')}
         <small>Use fictional details. Jobs and text messages sync with your tester. Never enter a secret key or database password.</small>
         ${submit('Connect','yellow')}
       </form>`

@@ -1,0 +1,15 @@
+// Read-only deployment smoke test. Never use a real role code in CI.
+import {readFileSync} from 'node:fs'
+import assert from 'node:assert/strict'
+const source=readFileSync('src/cloud.ts','utf8')
+const [,url,key]=source.match(/const testProject=\{origin:'(https:\/\/[a-z0-9]+\.supabase\.co)',key:'(sb_publishable_[a-zA-Z0-9_-]+)'\}/)
+const response=await fetch(url+'/rest/v1/rpc/helpaura_test',{
+  method:'POST',headers:{apikey:key,'Content-Type':'application/json'},
+  body:JSON.stringify({p_role:'customer',p_code:'00000000-0000-0000-0000-000000000000',p_action:'sync',p_payload:{},p_revision:-1}),
+  redirect:'error',signal:AbortSignal.timeout(10000)
+})
+assert.ok([401,403].includes(response.status),'Unexpected HTTP status '+response.status)
+const data=await response.json()
+assert.equal(data.code,'42501')
+assert.equal(data.message,'Invalid or expired test code')
+console.log('PASS public endpoint reachable, private code required')

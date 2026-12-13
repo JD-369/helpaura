@@ -1,19 +1,19 @@
-# HelpAura 1.7
+# HelpAura 1.8
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
 
 ## Supabase database test on separate networks
 
 1. In a dedicated Supabase test project, open **SQL Editor → New query** and run [supabase/helpaura.sql](supabase/helpaura.sql). Save the returned customer and worker codes privately. Each run issues a separate pair valid for seven days. Reuse the two codes from the same row. They are bearer credentials and are never needed in chat or GitHub.
-2. In **Connect** copy the project URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
-3. Install the 1.7 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under the demo options, check the URL and enter the publishable key and the corresponding role code. The app remembers only the URL and publishable key.
+2. The 1.8 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
+3. Install the 1.8 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under the demo options, and enter the corresponding role code. The app remembers only the URL and publishable key.
 4. Switch the worker online. On the customer device tap **Emergency → Fill sample emergency → Send emergency request**. Tap the worker popup, send a quote and select it under **Post → My requests**. Reconnect using the same codes to see the stored jobs.
 
 This private test connects one customer to one worker. All provider listings route to that test worker. A server-side PostgreSQL function handles posted jobs, direct bookings, quotes, status changes, cancellation estimates, receipts, text chat after acceptance and earnings from completed work. It checks the role code on each operation and locks the test row while changing state. The app polls every 2.5 seconds while visible. Other app modes are separate. The test uses fictional data only. Job descriptions, addresses and messages are visible to the other tester. Profile edits are temporary. Attachments, live calls, payments, production identity and background push are outside this test.
 
 The SQL creates two tables under helpaura_private and the public.helpaura_test RPC. Each test is limited to 100 jobs, each job to 100 chat messages. Codes expire after seven days. Expiry blocks access but leaves records for the database owner to remove. No existing HelpAura demo data is imported. To remove expired tests after review run `delete from helpaura_private.tests where expires_at <= now();` in the dashboard. Related jobs are removed by cascade.
 
-CI runs the SQL on a disposable PostgreSQL database. It routes browser requests into that database to test permissions, job transitions and two-device sync. No live customer project credentials are used by CI.
+CI runs the SQL on a disposable PostgreSQL database. It routes browser requests into that database to test permissions, job transitions and two-device sync. A separate deployment check uses the publishable key and a deliberately invalid code to verify the live endpoint rejects it. No private codes are used by CI.
 
 ## Test customer → worker emergency alerts
 

@@ -5,10 +5,14 @@ type Snapshot={revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 let connection:CloudConfig|undefined
 let revision=-1,connectedTimer=0,cloudQueue=Promise.resolve()
 export const inCloud=()=>!!connection
+// Client-visible Data API configuration only. Both private role codes are issued outside the app.
+const testProject={origin:'https://dznpdggejkekwlmmibtc.supabase.co',key:'sb_publishable_LblUmeyXWkvSf0dkg8tPOg_2uO3LAtu'}
 export function cloudSettings(){
   try{
-    return {origin:localStorage.getItem('helpaura.endpoint')||'',key:localStorage.getItem('helpaura.public')||''}
-  }catch{return {origin:'',key:''}}
+    const origin=localStorage.getItem('helpaura.endpoint'),key=localStorage.getItem('helpaura.public')
+    if(origin&&origin!==testProject.origin&&key)return {origin,key}
+  }catch{}
+  return testProject
 }
 export function cloudStatus(label?:string){
   const worker=db.users.find(a=>a.role==='provider')

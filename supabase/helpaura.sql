@@ -1,4 +1,4 @@
--- HelpAura 1.7 | Run once in Supabase SQL Editor. Each run creates a NEW private test pair.
+-- HelpAura 1.8 | Run once in Supabase SQL Editor. Each run creates a NEW private test pair.
 -- Keep the two codes in the result private. Use only fictional details.
 begin;
 create schema if not exists helpaura_private;
@@ -24,7 +24,7 @@ alter table helpaura_private.jobs enable row level security;
 revoke all on helpaura_private.tests, helpaura_private.jobs from public, anon, authenticated;
 
 -- Only this narrow interface is exposed. Never use a service key in the client.
-create or replace function public.helpaura_test(p_code uuid, p_role text, p_action text,
+create or replace function helpaura_private.run_test(p_code uuid, p_role text, p_action text,
   p_payload jsonb default '{}'::jsonb, p_revision bigint default -1)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -42,6 +42,10 @@ declare
   items jsonb;
   changed boolean := false;
 begin
+  -- These test codes are separate from signed-in Supabase accounts.
+  if to_regnamespace('auth') is not null then
+    if auth.uid() is not null then raise exception 'Test access only' using errcode='42501'; end if;
+  end if;
   if p_role is null or p_role not in ('customer','provider') or p_code is null
     or p_action is null or p_payload is null or jsonb_typeof(p_payload)<>'object'
     or octet_length(p_payload::text)>12000 then raise exception 'Invalid request'; end if;
@@ -139,6 +143,16 @@ begin
   return jsonb_build_object('revision',room.revision,'jobs',items,'online',room.online,
     'present',coalesce(room.last_seen>now()-interval '25 seconds',false));
 end $$;
+revoke all on function helpaura_private.run_test(uuid,text,text,jsonb,bigint) from public, authenticated, anon;
+grant usage on schema helpaura_private to anon;
+grant execute on function helpaura_private.run_test(uuid,text,text,jsonb,bigint) to anon;
+
+-- The public Data API endpoint runs with the caller's permissions. Direct table access stays blocked.
+create or replace function public.helpaura_test(p_code uuid, p_role text, p_action text,
+  p_payload jsonb default '{}'::jsonb, p_revision bigint default -1)
+returns jsonb language sql security invoker set search_path = '' as $api$
+  select helpaura_private.run_test(p_code,p_role,p_action,p_payload,p_revision)
+$api$;
 revoke all on function public.helpaura_test(uuid,text,text,jsonb,bigint) from public, authenticated, anon;
 grant execute on function public.helpaura_test(uuid,text,text,jsonb,bigint) to anon;
 notify pgrst, 'reload schema';
