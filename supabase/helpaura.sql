@@ -1,0 +1,154 @@
+-- HelpAura 1.7 | Run once in Supabase SQL Editor. Each run creates a NEW private test pair.
+-- Keep the two codes in the result private. Use only fictional details.
+begin;
+create schema if not exists helpaura_private;
+revoke all on schema helpaura_private from public, anon, authenticated;
+create table if not exists helpaura_private.tests (
+  id uuid primary key default gen_random_uuid(),
+  customer_hash bytea unique not null,
+  worker_hash bytea unique not null,
+  expires_at timestamptz not null default now() + interval '7 days',
+  online boolean not null default false,
+  last_seen timestamptz,
+  revision bigint not null default 0
+);
+create table if not exists helpaura_private.jobs (
+  id text not null check(id ~ '^[a-f0-9]{32}$'),
+  test_id uuid references helpaura_private.tests on delete cascade not null,
+  created_at timestamptz not null default now(),
+  body jsonb not null,
+  primary key(test_id,id)
+);
+alter table helpaura_private.tests enable row level security;
+alter table helpaura_private.jobs enable row level security;
+revoke all on helpaura_private.tests, helpaura_private.jobs from public, anon, authenticated;
+
+-- Only this narrow interface is exposed. Never use a service key in the client.
+create or replace function public.helpaura_test(p_code uuid, p_role text, p_action text,
+  p_payload jsonb default '{}'::jsonb, p_revision bigint default -1)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+  room helpaura_private.tests%rowtype;
+  digest bytea := sha256(convert_to(p_code::text,'UTF8'));
+  worker boolean := p_role='provider';
+  ts bigint := floor(extract(epoch from now())*1000);
+  jid text := p_payload->>'id';
+  j jsonb;
+  s jsonb;
+  mins int;
+  price numeric;
+  total numeric;
+  fee numeric;
+  items jsonb;
+  changed boolean := false;
+begin
+  if p_role is null or p_role not in ('customer','provider') or p_code is null
+    or p_action is null or p_payload is null or jsonb_typeof(p_payload)<>'object'
+    or octet_length(p_payload::text)>12000 then raise exception 'Invalid request'; end if;
+  select * into room from helpaura_private.tests
+    where ((worker and worker_hash=digest) or (not worker and customer_hash=digest))
+      and expires_at>now() for update;
+  if not found then raise exception 'Invalid or expired test code' using errcode='42501'; end if;
+  if worker and (room.last_seen is null or room.last_seen < now()-interval '8 seconds') then
+    update helpaura_private.tests set last_seen=now() where id=room.id returning * into room;
+  end if;
+  if p_action='sync' then null;
+  elsif p_action='presence' and worker and jsonb_typeof(p_payload->'online')='boolean' then
+    update helpaura_private.tests set online=(p_payload->>'online')::boolean,last_seen=now()
+      where id=room.id returning * into room;
+  elsif p_action='post' and not worker then
+    if coalesce(length(trim(p_payload->>'title')),0) not between 1 and 600
+      or coalesce(length(trim(p_payload->>'address')),0) not between 1 and 200
+      or coalesce(p_payload->>'category','') !~ '^[a-zA-Z0-9_-]{1,40}$'
+      or length(p_payload->>'details')>600
+      or (select count(*) from helpaura_private.jobs where test_id=room.id)>=100
+      then raise exception 'Check the request or test limit'; end if;
+    j:=jsonb_build_object('id',jid,'owner','customer','title',p_payload->>'title',
+      'address',p_payload->>'address','category',p_payload->>'category',
+      'details',coalesce(p_payload->>'details',''),'phone','','postedAt',ts,'date','','budget',0);
+    if p_payload->>'urgent'='true' then
+      mins:=coalesce((p_payload->>'minutes')::int,0);
+      if mins not between 1 and 60 then raise exception 'Invalid expiry'; end if;
+      j:=j||jsonb_build_object('urgent',true,'expiresAt',ts+mins*60000);
+    else
+      s:=p_payload->'schedule';
+      if coalesce(s->>'start','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$'
+        or coalesce(s->>'end','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$'
+        then raise exception 'Invalid dates'; end if;
+      mins:=extract(epoch from ((s->>'end')::timestamp-(s->>'start')::timestamp))/60;
+      price:=round(coalesce((s->>'rate')::numeric,0),2);
+      if mins not between 1 and 525600 or price not between 0.01 and 9999999 then raise exception 'Invalid schedule'; end if;
+      j:=j||jsonb_build_object('urgent',false,'date',left(s->>'start',10),'budget',round(price*mins/60,2),
+        'schedule',jsonb_build_object('start',s->>'start','end',s->>'end','minutes',mins,'rate',price));
+      if p_payload->>'providerId' ~ '^p[0-9]{1,5}$' then
+        j:=j||jsonb_build_object('providerId',p_payload->>'providerId');
+      end if;
+    end if;
+    insert into helpaura_private.jobs(test_id,id,body) values(room.id,jid,j);
+    changed:=true;
+  else
+    select body into j from helpaura_private.jobs where test_id=room.id and id=jid;
+    if j is null or j ? 'completed' or j ? 'cancelled'
+      or (not (j ? 'assigned') and (j->>'expiresAt')::bigint<=ts)
+      or (worker and not room.online) then raise exception 'Job unavailable'; end if;
+    if worker and p_action='alert' and j->>'urgent'='true' and not (j ? 'assigned')
+      and p_payload->>'status' in ('received','shown','opened') then
+      if array_position(array['received','shown','opened'],p_payload->>'status') >
+        coalesce(array_position(array['received','shown','opened'],j->>'delivery'),0) then
+        j:=j||jsonb_build_object('delivery',p_payload->>'status');
+      end if;
+    elsif worker and p_action='bid' and not (j ?| array['assigned','quotes','providerId'])
+      and p_payload->>'bid' ~ '^[a-f0-9]{32}$' then
+      price:=round(coalesce((p_payload->>'rate')::numeric,0),2);
+      if price not between 0.01 and 9999999 then raise exception 'Invalid price'; end if;
+      total:=round(price*coalesce((j#>>'{schedule,minutes}')::int,60)/60,2);
+      if total<=0 then raise exception 'Invalid total'; end if;
+      j:=j||jsonb_build_object('quotes',jsonb_build_array(jsonb_build_object('id',p_payload->>'bid',
+        'provider','provider','name','Demo Provider','rate',price,'total',total)));
+    elsif not worker and p_action='choose' and not (j ? 'assigned') and j#>>'{quotes,0,id}'=p_payload->>'bid' then
+      j:=j||jsonb_build_object('assigned','provider','selectedQuote',p_payload->>'bid','budget',j#>'{quotes,0,total}');
+      if j ? 'schedule' then j:=jsonb_set(j,'{schedule,rate}',j#>'{quotes,0,rate}'); end if;
+    elsif worker and p_action='accept' and j ? 'providerId' and not (j ? 'assigned') then
+      j:=j||'{"assigned":"provider"}'::jsonb;
+    elsif worker and p_action='depart' and j ? 'assigned' and not (j ? 'departed') then
+      j:=j||jsonb_build_object('departed',ts);
+    elsif worker and p_action='complete' and j ? 'departed' then
+      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'));
+    elsif not worker and p_action='cancel' and length(trim(p_payload->>'reason')) between 1 and 240
+      and coalesce((j->>'departed')::bigint,0)=(p_payload->>'travel')::bigint then
+      total:=(j->>'budget')::numeric;
+      fee:=case when j ? 'departed' then round(total*0.75,2) else 0 end;
+      j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',p_payload->>'reason','at',ts,
+        'deduction',fee,'refund',total-fee));
+    elsif p_action='message' and j ? 'assigned' and length(trim(p_payload->>'text')) between 1 and 600
+      and coalesce(jsonb_array_length(j->'messages'),0)<100 then
+      j:=j||jsonb_build_object('messages',coalesce(j->'messages','[]'::jsonb)||
+        jsonb_build_array(jsonb_build_object('sender',p_role,'text',p_payload->>'text')));
+    else raise exception 'Action unavailable or status changed'; end if;
+    update helpaura_private.jobs set body=j where test_id=room.id and id=jid;
+    changed:=true;
+  end if;
+  if changed then
+    update helpaura_private.tests set revision=revision+1 where id=room.id returning * into room;
+  end if;
+  if p_revision is distinct from room.revision then
+    select coalesce(jsonb_agg(body order by created_at desc),'[]'::jsonb) into items
+      from helpaura_private.jobs where test_id=room.id
+        and (body ? 'assigned' or body ? 'cancelled' or coalesce((body->>'expiresAt')::bigint,ts+1)>ts);
+  end if;
+  return jsonb_build_object('revision',room.revision,'jobs',items,'online',room.online,
+    'present',coalesce(room.last_seen>now()-interval '25 seconds',false));
+end $$;
+revoke all on function public.helpaura_test(uuid,text,text,jsonb,bigint) from public, authenticated, anon;
+grant execute on function public.helpaura_test(uuid,text,text,jsonb,bigint) to anon;
+notify pgrst, 'reload schema';
+commit;
+
+-- Separate codes grant access to ONE test pair only. This creates a fresh pair on each run.
+with codes as materialized (select gen_random_uuid() customer_code, gen_random_uuid() worker_code),
+created as (
+  insert into helpaura_private.tests(customer_hash,worker_hash)
+  select sha256(convert_to(customer_code::text,'UTF8')), sha256(convert_to(worker_code::text,'UTF8'))
+  from codes returning expires_at
+)
+select customer_code,worker_code,expires_at from codes cross join created;

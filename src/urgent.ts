@@ -1,3 +1,4 @@
+import { cloudReceipt } from './cloud.ts'
 import { sendPair } from './pair.ts'
 import { canAccept, db, current, notify, save, type Job } from './model.ts'
 import { button, icon, esc } from './views.ts'
@@ -65,6 +66,7 @@ export function checkUrgent(){
   document.getElementById('phone')!.append(el)
   job.delivery='shown'
   sendPair('alert',job.id,'shown')
+  cloudReceipt(job.id,'shown')
   alertTimer=window.setTimeout(hideUrgent,10000)
   signalEmergency()
 }

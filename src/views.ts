@@ -1,3 +1,4 @@
+import { inCloud, cloudSettings } from './cloud.ts'
 import { otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
 import { canQuote } from './model.ts'
@@ -50,6 +51,7 @@ function intro(){
 }
 function testOptions(){
   return `<section class="test-options stack"><strong>Test emergency alerts</strong>
+    ${button('modal:cloud',icon('Zap',17)+' Connect to Supabase','line mediaBtn cloud-btn')}
     ${button('modal:pair',icon('Phone',17)+' Pair two devices','line mediaBtn')}
     ${button('solo',icon('Siren',17)+' Test on one phone','line mediaBtn')}
     <small>Starts a temporary session. Use sample details only.</small></section>`
@@ -154,7 +156,7 @@ function photoInput(){
 }
 function descriptionFields(urgent:boolean,book=false){
   return `<label>${urgent?'What happened?':'Job description'}<textarea name="details" rows="3" ${book?'':'required'} maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'What do you need help with?'}"></textarea></label>
-  ${photoInput()}${voiceInput()}`
+${inCloud()?'<small>Supabase test · Text only. Use a fictional address.</small>':photoInput()+voiceInput()}`
 }
 function geoAction(){
   return `<div class="geo">${button('locate',icon('MapPin',16)+' Use current location','line link')}
@@ -208,15 +210,16 @@ const mediaTag=(id?:string,photo=false)=>!id?'':photo?
   `<img class="attached" alt="Issue photo" data-media="${esc(id)}">`:
   `<audio controls preload="metadata" aria-label="Voice note" data-media="${esc(id)}"></audio>`
 function contactButtons(j:Job){
+  if(inCloud())return button('thread:'+j.id,icon('MessageCircle',17)+' Chat','line link')
   if(solo)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line link')
   return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${button('call:'+j.id,icon('Phone',17)+' Call in app','line')}</div>`
 }
 function thread(j:Job){
   return `<small>${esc(j.title)} · ${jobStatus(j)}</small>
     <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message or record a voice note.</small>'}</div>
-    <form id="thread">${voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
+    <form id="thread">${inCloud()?'':voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
     <div class="error" role="alert"></div></form>
-    ${solo?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
+    ${solo||inCloud()?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
 }
 function homeTop(){
   const u=current()
@@ -274,6 +277,7 @@ export function deliveryText(j:Job){
   if(j.delivery==='opened')return 'Worker opened your request'
   if(j.delivery==='shown')return 'Alert displayed on the worker’s screen'
   if(!db.users.find(u=>u.role==='provider')?.online)return 'Worker offline · Waiting for them to go online'
+  if(inCloud()&&!j.delivery)return 'Saved to Supabase · Waiting for the worker'
   if(solo)return 'Switch to the worker to see the alert'
   return j.delivery==='received'?'Delivered · Waiting for the worker’s screen':'Waiting for delivery confirmation…'
 }
@@ -282,6 +286,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
+  if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
   const state=db.users.find(u=>u.role==='provider')?.online?'online':'offline'
@@ -311,7 +316,7 @@ function post(urgent:boolean){
   ${descriptionFields(urgent)}
   ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Chosen jobs stay in My requests.</small></section>`:scheduleFields()}
   ${addressField(urgent)}
-  ${urgent?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
+  ${urgent&&!inCloud()?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
   ${cancelInfo}${submit(urgent?icon('Siren')+' Send emergency request':'Post job',urgent?'red':'')}</form>`
 }
 
@@ -329,12 +334,12 @@ function profile(){
   ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
   <div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
+  ${button('logout',icon('LogOut',18)+(inCloud()?' Disconnect':' Log out'),'primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
   ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
   <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
+  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='delete')return header('Delete account','back')+`<form id="delete-account" class="inset">
     <h2>Are you sure?</h2><p>Deleting your account removes your profile, requests and messages from this device. This cannot be undone.</p>
     <label>Why are you leaving?<textarea name="reason" required rows="3" maxlength="240" placeholder="Tell us why"></textarea></label>
@@ -350,6 +355,7 @@ function profile(){
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
   if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
+  if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
   if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
@@ -469,12 +475,27 @@ export function sheetView(){
   let title='',body=''
   switch(ui.modal){
     case 'logout':{
-      title=solo?'End this test?':paired?'Disconnect both devices?':'Log out of HelpAura?'
+      title=inCloud()?'Disconnect from Supabase?':solo?'End this test?':paired?'Disconnect both devices?':'Log out of HelpAura?'
       body=`<div class="stack logout-check">
-        <p>${solo?'The temporary jobs, attachments and messages will be cleared.':paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
+        <p>${inCloud()?'Your test jobs remain in Supabase. Reconnect with your private code to resume.':solo?'The temporary jobs, attachments and messages will be cleared.':paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
         ${button('confirm-logout',icon('LogOut',18)+(solo?' End test':paired?' Disconnect':' Log out'),'primary red wide')}
         ${button('close',solo?'Continue test':paired?'Stay connected':'Stay signed in','primary outline wide','','autofocus')}
       </div>`
+      break
+    }
+    case 'cloud':{
+      const settings=cloudSettings()
+      const role=current()?.role||ui.role
+      title='Supabase test'
+      body=`<form id="cloud-login" autocomplete="off">
+        <div><span class="badge">${role==='customer'?'Customer':'Worker'}</span></div>
+        <p>Use your HelpAura project and the ${role==='customer'?'customer_code':'worker_code'} from the SQL setup. The two phones can use different networks.</p>
+        ${field('origin','Project URL','https://project.supabase.co','url',`value="${esc(settings.origin||'https://dznpdggejkekwlmmibtc.supabase.co')}" autocapitalize="none"`)}
+        ${field('publicKey','Publishable key','sb_publishable_…','text',`value="${esc(settings.key)}" autocapitalize="none" spellcheck="false"`)}
+        ${field('access','Private test code','Paste your role code','password','autocomplete="off" autocapitalize="none"')}
+        <small>Use fictional details. Jobs and text messages sync with your tester. Never enter a secret key or database password.</small>
+        ${submit('Connect','yellow')}
+      </form>`
       break
     }
     case 'manual-pair':case 'pair':{

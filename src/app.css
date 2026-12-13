@@ -388,3 +388,6 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 .success .receipt{margin:16px 0}
 #pairing[data-mode=wifi] textarea{font:15px/1.5 monospace;word-break:break-all}
 #pairing .primary,#pairing .copy{text-align:center}
+
+.test-options .cloud-btn{color:#07553d;background:#dff6ec}
+#cloud-login small{line-height:1.5}

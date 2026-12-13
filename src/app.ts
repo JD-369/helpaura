@@ -1,3 +1,4 @@
+import { inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced } from './motion.ts'
 import { challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
@@ -57,6 +58,7 @@ function render(preserve=false,message=''){
   offers?.destroy()
   const oldPage=root.querySelector<HTMLElement>('main.worker')?.dataset.page
   root.innerHTML=view()
+  if(inCloud())cloudStatus()
   if(oldPage&&oldPage!==ui.page&&!reduced()){
     root.querySelector('main.worker')?.animate([
       {opacity:.4,transform:'translate3d(0,12px,0)'},{opacity:1,transform:'none'}
@@ -108,6 +110,7 @@ function modal(name:string){
   if(list)list.scrollTop=list.scrollHeight
 }
 function disconnectPair(){
+  leaveCloud()
   endCall()
   leavePair()
   location.reload()
@@ -141,9 +144,22 @@ function back(){
   render()
   return true
 }
+async function runWorkerAction(cmd:string,id:string,button:HTMLElement){
+  if(button.dataset.pending)return
+  button.dataset.pending='yes'
+  const online=!current().online
+  if(cmd==='online'&&online)enableChime()
+  try{
+    await cloudAction(cmd==='online'?'presence':cmd,cmd==='online'?{online}:{id})
+    if(cmd==='accept'){ui.page='bookings';ui.past=false}
+    render(cmd==='online',cmd==='complete'?'Job completed':'')
+  }catch(e){flash((e as Error).message)}
+  finally{delete button.dataset.pending}
+}
 function handle(action:string,el:HTMLElement){
   const [cmd,value]=action.split(':')
   const u=current()
+  if(inCloud()&&['online','depart','accept','complete'].includes(cmd))return runWorkerAction(cmd,value,el)
   switch(cmd){
     case 'step':return changeStep(Number(value))
     case 'method':
@@ -263,6 +279,7 @@ function handle(action:string,el:HTMLElement){
       const request=db.jobs.find(j=>j.id===value)!
       request.delivery='opened'
       sendPair('alert',value,'opened')
+      cloudReceipt(value,'opened')
       ui.page='requests'
       render()
       root.querySelector<HTMLElement>('[data-job="'+value+'"]')?.scrollIntoView({behavior:reduced()?'instant':'smooth',block:'center'})
@@ -393,6 +410,61 @@ async function submitCode(form:HTMLFormElement,resend=false){
     refreshCodeTimer()
   }
 }
+async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
+  const j=getJob()
+  if(form.id==='cloud-login'){
+    const role=current()?.role||ui.role
+    const user=await connectCloud(form,role,()=>{
+      refreshDelivery()
+      updateSession()
+      checkUrgent()
+    })
+    if(user)start(user)
+    return
+  }
+  if(form.id==='book'||form.id==='post'){
+    const direct=form.id==='book',urgent=!direct&&ui.page==='emergency'
+    const p=selected(),id=uid()
+    if(direct&&!p.available)throw Error('Provider unavailable.')
+    if(urgent)expiration(Number(value('expiry')))
+    const schedule=urgent?undefined:formPrice(form).schedule
+    if(direct&&schedule&&db.jobs.some(job=>job.providerId===p.id&&!archived(job)&&job.schedule&&
+      job.schedule.start<schedule.end&&job.schedule.end>schedule.start))throw Error('This overlaps your existing booking.')
+    await cloudAction('post',{id,urgent,schedule,minutes:urgent?Number(value('expiry')):undefined,
+      providerId:direct?p.id:undefined,title:direct?p.job+' service':value('title')||value('details'),
+      details:value('details'),category:direct?p.category:ui.trade,address:value('address')})
+    if(direct){ui.page='bookings';ui.past=false}
+    else ui.posted=id
+    render(false,'Saved to Supabase')
+    return
+  }
+  if(!j||expired(j)||archived(j))throw Error('This request is no longer active.')
+  const id=j.id
+  if(form.id==='thread'){
+    const message=value('message')
+    if(!canContact(j)||!message)throw Error('Enter a message in an active job.')
+    if(containsPhone(message,(j.messages||[]).filter(m=>m.sender===db.session).map(m=>m.text)))throw Error(contactWarning)
+    await cloudAction('message',{id,text:message})
+    if(form.isConnected)modal('thread')
+    return
+  }
+  if(form.id==='bid'){
+    await cloudAction('bid',{id,bid:uid(),rate:Number(value('rate'))})
+    render(true,'Quote sent')
+  }else if(form.id==='choose'){
+    await cloudAction('choose',{id,bid:ui.bid})
+    render(true,'Provider confirmed')
+  }else if(form.id==='cancel-job'){
+    if(String(j.departed||0)!==value('travel')){
+      modal('cancel')
+      sheet.querySelector<HTMLTextAreaElement>('textarea')!.value=value('reason')
+      sheet.querySelector('.error')!.textContent='Travel status changed. Review the new refund before confirming.'
+      return
+    }
+    await cloudAction('cancel',{id,travel:value('travel'),reason:value('reason')})
+    render(true,'Job cancelled')
+  }
+}
 document.addEventListener('submit',async e=>{
   e.preventDefault()
   const form=e.target as HTMLFormElement
@@ -405,6 +477,15 @@ document.addEventListener('submit',async e=>{
   if(form.dataset.pending)return
   if(mediaPending(form))return error('Finish recording or preparing the photo first.')
   if(form.id==='request-code'||form.id==='verify-code')return submitCode(form)
+  if(form.id==='cloud-login'||(inCloud()&&['book','post','thread','bid','choose','cancel-job'].includes(form.id))){
+    const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
+    form.dataset.pending='yes'
+    submit.disabled=true
+    try{await cloudSubmit(form,value)}
+    catch(e){error((e as Error).message)}
+    finally{delete form.dataset.pending;submit.disabled=false}
+    return
+  }
   if(form.id==='auth'){
     if(otpEnabled||activeAuth||paired)return
     activeAuth=form
@@ -710,7 +791,7 @@ function sendPresence(){
 }
 function refreshDelivery(){
   const status=root.querySelector('.connected-bar span')
-  if(status?.lastChild?.nodeType===Node.TEXT_NODE)status.lastChild.textContent=
+  if(!inCloud()&&status?.lastChild?.nodeType===Node.TEXT_NODE)status.lastChild.textContent=
     db.users.find(u=>u.role==='provider')?.online?' Worker online':' Worker offline'
   for(const el of root.querySelectorAll<HTMLElement>('[data-delivery]')){
     const job=db.jobs.find(j=>j.id===el.dataset.delivery)

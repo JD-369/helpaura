@@ -248,6 +248,11 @@ public final class MainActivity extends Activity {
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame() && isAuthEndpoint(req.getUrl())) return null;
+                Uri uri = req.getUrl();
+                if (!req.isForMainFrame() && "https".equals(uri.getScheme()) && uri.getAuthority() != null
+                    && uri.getAuthority().matches("[a-z0-9]{3,64}[.]supabase[.]co")
+                    && "/rest/v1/rpc/helpaura_test".equals(uri.getPath())
+                    && ("POST".equals(req.getMethod()) || "OPTIONS".equals(req.getMethod()))) return null;
                 if ((ORIGIN + "/reverse").equals(req.getUrl().buildUpon().clearQuery().build().toString()))
                     return reverseAddress(req.getUrl());
                 if (PAGE.equals(req.getUrl().toString())) {
