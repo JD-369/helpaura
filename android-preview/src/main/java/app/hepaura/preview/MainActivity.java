@@ -24,11 +24,20 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 
 /** Android host for the same TypeScript bundle used by Capacitor. */
 public final class MainActivity extends Activity {
     private static final String PAGE = "https://appassets.androidplatform.net/index.html";
     private WebView web;
+    private String authOrigin = "";
+
+    private boolean isAuthEndpoint(Uri uri) {
+        if (authOrigin.isEmpty() || !authOrigin.equals(uri.getScheme() + "://" + uri.getAuthority())) return false;
+        String path = uri.getPath();
+        return "/auth/v1/otp".equals(path) || "/auth/v1/verify".equals(path) || "/auth/v1/logout".equals(path);
+    }
     private PermissionRequest pendingMic;
     private ValueCallback<Uri[]> photoCallback;
     private static final int MICROPHONE = 10, PICK_IMAGE = 11, LOCATION = 12;
@@ -171,11 +180,16 @@ public final class MainActivity extends Activity {
                 if (pendingMic == request) pendingMic = null;
             }
         });
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(getAssets().open("auth-origin.txt")))) {
+            String origin = reader.readLine();
+            if (origin != null && origin.matches("https://[a-z0-9]+[.]supabase[.]co")) authOrigin = origin;
+        } catch (IOException ignored) { /* Offline preview. */ }
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 return !PAGE.equals(req.getUrl().toString());
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                if (!req.isForMainFrame() && isAuthEndpoint(req.getUrl())) return null;
                 if ((ORIGIN + "/reverse").equals(req.getUrl().buildUpon().clearQuery().build().toString()))
                     return reverseAddress(req.getUrl());
                 if (PAGE.equals(req.getUrl().toString())) {

@@ -1,3 +1,5 @@
+import { mountOffers, changeStep, reduced } from './motion.ts'
+import { challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
@@ -6,7 +8,7 @@ import { leavePair, pairing, sendPair } from './pair.ts'
 import { receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
-import { current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
+import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
 import { ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
 
 import { quote, durationText, expiration, refundFor } from './pricing.ts'
@@ -17,17 +19,8 @@ const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const toast=document.querySelector<HTMLElement>('#toast')!
 let hideToast=0
 let postDraft:HTMLFormElement|undefined
-const reduceMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
 let bookingPager:ReturnType<typeof mountBookings>
-function showOffers(){
-  const slides=root.querySelector<HTMLElement>('.slides')
-  if(!slides)return
-  slides.scrollLeft=ui.offer*slides.clientWidth
-  slides.onscroll=()=>{
-    ui.offer=slides.scrollLeft>=slides.clientWidth/2?1:0
-    root.querySelectorAll('.promo .dots button').forEach((b,i)=>b.classList.toggle('on',ui.offer===i))
-  }
-}
+let offers:ReturnType<typeof mountOffers>
 function requestTab(show:boolean){
   if(ui.page==='post'&&show===ui.requests&&!ui.posted)return
   const form=root.querySelector<HTMLFormElement>('#post')
@@ -57,9 +50,18 @@ function render(preserve=false,message=''){
   closeSheet()
   stopRecording()
   pruneExpired()
+  const fromIntro=!!root.querySelector('.intro')
+  const fromLogin=!!root.querySelector('.login')
+  offers?.destroy()
   root.innerHTML=view()
+  if(!reduced()&&((fromIntro&&ui.page==='login')||(fromLogin&&ui.page!=='login'))){
+    const back=ui.page==='intro'
+    root.querySelector('main')?.animate([{opacity:0.24,transform:'translateX('+(back?-18:18)+'px)'},{opacity:1,transform:'none'}],
+      {duration:270,easing:'cubic-bezier(.22,.8,.25,1)'})
+  }
   bookingPager=mountBookings(root,positions)
-  showOffers()
+  offers=mountOffers(root)
+  refreshCodeTimer()
   if(ui.page!=='post')postDraft=undefined
   if(ui.page==='post'&&!ui.requests&&postDraft){
     root.querySelector('#post')?.replaceWith(postDraft)
@@ -95,11 +97,13 @@ function disconnectPair(){
   location.reload()
 }
 function start(user?:Account){
+  if(!user)signOutCode()
+  else resetCode()
   if(!user&&paired)return disconnectPair()
   endCall()
   db.session=user?.id||''
   migrate()
-  Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,query:'',category:'',offer:0,requests:false,posted:'',dashboardTab:'nearby',past:false,trade:'plumber'})
+  Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,localLogin:false,authMethod:'email',query:'',category:'',offer:0,requests:false,posted:'',dashboardTab:'nearby',past:false,trade:'plumber'})
   render()
 }
 function back(){
@@ -107,8 +111,8 @@ function back(){
   if(ui.modal){closeSheet();return true}
   if(ui.page==='intro'){
     if(ui.step===0)return false
-    ui.step--
-  }else if(ui.page==='login'){ui.page='intro';ui.signup=false}
+    changeStep(ui.step-1);return true
+  }else if(ui.page==='login'){resetCode();ui.page='intro';ui.signup=false;ui.localLogin=false}
   else if(ui.page==='detail'){
     ui.page=ui.origin;render()
     root.querySelector('main')!.scrollTop=ui.offset
@@ -125,11 +129,22 @@ function handle(action:string,el:HTMLElement){
   const [cmd,value]=action.split(':')
   const u=current()
   switch(cmd){
-    case 'step':ui.step=Number(value);break
+    case 'step':return changeStep(Number(value))
+    case 'method':
+      if(value==='email'||value==='phone'){resetCode();ui.authMethod=value}
+      break
+    case 'resend':
+      if(challenge&&!remaining())return submitCode(el.closest('form')!,true)
+      return
+    case 'edit-contact':resetCode();break
+    case 'local-login':
+      if(otpEnabled)return
+      resetCode();ui.localLogin=!ui.localLogin;ui.signup=false;break
     case 'role':ui.role=value as Role;ui.page='login';break
     case 'toggle-auth':ui.signup=!ui.signup;break
-    case 'demo':return start(preview(ui.role))
-    case 'logout':return start()
+    case 'demo':if(!otpEnabled)start(preview(ui.role));return
+    case 'logout':return modal('logout')
+    case 'confirm-logout':if(ui.modal==='logout')start();return
     case 'confirm-delete':{
       const form=el.closest('form')!
       const why=form.querySelector('textarea')!
@@ -162,11 +177,8 @@ function handle(action:string,el:HTMLElement){
       ui.page=value;break
     case 'modal':if(!activeAuth)modal(value);return
     case 'city':u.city=locations[Number(value)];ui.category='';ui.query='';break
-    case 'offer':{
-      const slides=root.querySelector<HTMLElement>('.slides')!
-      slides.scrollTo({left:Number(value)*slides.clientWidth,behavior:reduceMotion()?'instant':'smooth'})
-      return
-    }
+    case 'offer':return offers?.go(Number(value))
+    case 'pause-offers':return offers?.toggle()
     case 'request':ui.page='post';ui.requests=false;ui.posted='';ui.trade=ui.category||'plumber';break
     case 'category':ui.category=ui.category===value?'':value;return render(true)
     case 'clear':ui.query='';ui.category='';return render(true)
@@ -271,6 +283,49 @@ async function authenticate(data:FormData){
   }
 }
 let activeAuth:HTMLFormElement|null=null
+function refreshCodeTimer(){
+  const button=root.querySelector<HTMLButtonElement>('[data-act=resend]')
+  if(!button)return
+  const secs=remaining()
+  button.disabled=secs>0||!!button.form?.dataset.pending
+  const label=secs?'Resend in '+secs+'s':'Resend code'
+  if(button.textContent!==label)button.textContent=label
+}
+async function submitCode(form:HTMLFormElement,resend=false){
+  if(form.dataset.pending)return
+  const data=new FormData(form)
+  const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const error=form.querySelector<HTMLElement>('.error')!
+  const old=submit.textContent
+  form.dataset.pending='true'
+  error.textContent=''
+  submit.disabled=true
+  const verifying=form.id==='verify-code'&&!resend
+  submit.textContent=verifying?'Checking code…':'Sending code…'
+  refreshCodeTimer()
+  try{
+    if(verifying){
+      const profile=await verifyCode(String(data.get('code')).trim(),()=>{
+        start()
+        flash('Your session expired. Sign in again.')
+      })
+      if(profile&&form.isConnected)start(profile)
+    }else{
+      const target=resend?challenge!.contact:String(data.get('identifier'))
+      if(await requestCode(ui.authMethod,target,ui.role)&&form.isConnected){
+        render(false,resend?'New code sent':'')
+        root.querySelector<HTMLInputElement>('[name=code]')?.focus()
+      }
+    }
+  }catch(e){
+    if(form.isConnected)error.textContent=e instanceof Error?e.message:'Please try again.'
+  }finally{
+    delete form.dataset.pending
+    submit.disabled=false
+    submit.textContent=old
+    refreshCodeTimer()
+  }
+}
 document.addEventListener('submit',async e=>{
   e.preventDefault()
   const form=e.target as HTMLFormElement
@@ -282,8 +337,9 @@ document.addEventListener('submit',async e=>{
   }
   if(form.dataset.pending)return
   if(mediaPending(form))return error('Finish recording or preparing the photo first.')
+  if(form.id==='request-code'||form.id==='verify-code')return submitCode(form)
   if(form.id==='auth'){
-    if(activeAuth||paired)return
+    if(otpEnabled||activeAuth||paired)return
     activeAuth=form
     const send=form.querySelector('button')!
     send.disabled=true
@@ -459,7 +515,7 @@ function checkExpiry(){
   if(pruneExpired()&&(root.querySelector('[data-expiry]')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted)))render(true,'Emergency post expired')
   updateClock()
 }
-window.setInterval(checkExpiry,1000)
+window.setInterval(()=>{checkExpiry();if(challenge)refreshCodeTimer()},1000)
 document.addEventListener('visibilitychange',checkExpiry)
 
 // The Capacitor bridge is injected by the installed native runtime.
@@ -471,7 +527,7 @@ render()
 ;(window as Window & {hepBack?:()=>boolean}).hepBack=back
 
 window.addEventListener('storage',e=>{
-  if(paired||e.key!=='hepaura.v1'||!e.newValue)return
+  if(paired||e.key!==storageKey||!e.newValue)return
   reloadStore(e.newValue)
   updateSession()
 })
@@ -497,8 +553,9 @@ function updateSession(){
 type Drag={x:number,y:number,start:number,area:string,panel:HTMLElement,offset:number}
 let touch:Drag|undefined
 function settle(t:Drag){
+  if(t.area==='intro'){changeStep(ui.step);return}
   t.panel.style.transform=''
-  if(t.offset&&!reduceMotion())t.panel.animate([{transform:'translate3d('+t.offset+'px,0,0)'},{transform:'none'}],{duration:180,easing:'ease-out'})
+  if(t.offset&&!reduced())t.panel.animate([{transform:'translate3d('+t.offset+'px,0,0)'},{transform:'none'}],{duration:180,easing:'ease-out'})
 }
 document.addEventListener('touchstart',e=>{
   if(touch)settle(touch)
@@ -515,9 +572,15 @@ document.addEventListener('touchstart',e=>{
 document.addEventListener('touchmove',e=>{
   if(!touch||!e.touches.length)return
   const t=touch,dx=e.touches[0].clientX-t.x,dy=e.touches[0].clientY-t.y
-  if(t.area==='sheet'||reduceMotion())return
+  if(t.area==='sheet'||reduced())return
   if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>8){settle(t);touch=undefined;return}
   if(Math.abs(dx)<8&&!t.offset)return
+  if(t.area==='intro'){
+    const track=t.panel.querySelector<HTMLElement>('.intro-track')!
+    track.classList.add('following')
+    track.style.setProperty('--step',String(Math.max(0,Math.min(2,ui.step-dx/track.clientWidth))))
+    return
+  }
   t.offset=Math.min(70,Math.max(-70,dx*0.38))
   t.panel.style.transform='translate3d('+t.offset+'px,0,0)'
 },{passive:true})
@@ -530,14 +593,14 @@ document.addEventListener('touchend',e=>{
   const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y
   if(area==='sheet'&&dy>60&&Math.abs(dx)<dy/2)return closeSheet()
   if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
-  if(area==='intro')ui.step=Math.max(0,Math.min(2,ui.step+(dx<0?1:-1)))
+  if(area==='intro')return changeStep(ui.step+(dx<0?1:-1))
   else if(area==='jobs')ui.dashboardTab=dx<0?'mine':'nearby'
   else if(area!=='post'&&!(area==='detail'&&dx>0))return settle(t)
   if(area==='post')requestTab(dx<0)
   else if(area==='detail')back()
   else render()
   if(t.panel.isConnected)return settle(t)
-  if(!reduceMotion())root.querySelector('main')?.animate([
+  if(!reduced())root.querySelector('main')?.animate([
     {transform:'translateX('+(dx<0?13:-13)+'%)',opacity:0.72},{transform:'none',opacity:1}
   ],{duration:210,easing:'cubic-bezier(.2,.75,.2,1)'})
 },{passive:true})

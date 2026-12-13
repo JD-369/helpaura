@@ -1,3 +1,4 @@
+import { otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
 import { canQuote } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
@@ -6,7 +7,7 @@ import { refundFor, travelDeduction, durationText } from './pricing.ts'
 import { paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
 
 export const ui = {
-  page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false,
+  page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false, localLogin:false, authMethod:'email' as Method,
   provider:'p1', origin:'home', past:false, offer:0, category:'', query:'', modal:'', target:'',
   requests:false, bid:'', posted:'', trade:'plumber', dashboardTab:'nearby', offset:0, horizontal:0
 }
@@ -30,29 +31,61 @@ const introSlides=[
   ['Book in a few taps','Compare ratings and prices, chat with providers, and book the right person instantly.'],
   ['Help in an emergency','Burst pipe at midnight? Try a priority request for urgent home repairs.']
 ]
+export function introActions(){
+  return ui.step<2?`<div class="row">${button('step:2','Skip','skip')}${button('step:'+(ui.step+1),'Next '+icon('ArrowRight',17),'primary yellow pill')}</div>`:
+    `<div class="stack">${button('role:customer',icon('Search')+'<span>I need a service<small>Continue as customer</small></span>'+icon('ArrowRight'),'role yellow')}
+    ${button('role:provider',icon('BriefcaseBusiness',20,'gold')+'<span>I provide a service<small>Continue as service provider</small></span>'+icon('ArrowRight'),'role')}</div>`
+}
 function intro(){
-  const [title,copy]=introSlides[ui.step]
   return `<main class="intro"><div class="hero" role="img" aria-label="HelpAura service professionals"><strong>Help<b>Aura</b></strong></div>
-  <section><div class="dots">${introSlides.map((_,i)=>button('step:'+i,'',ui.step===i?'on':'','Step '+(i+1))).join('')}</div>
-  <div><h1>${title}</h1><p>${copy}</p></div>
-  ${ui.step<2?`<div class="row end">${button('step:2','Skip','skip')}${button('step:'+(ui.step+1),'Next '+icon('ArrowRight',17),'primary yellow pill')}</div>`:
-  `<div class="stack end">${button('role:customer',icon('Search')+'<span>I need a service<small>Continue as customer</small></span>'+icon('ArrowRight'),'role yellow')}
-  ${button('role:provider',icon('BriefcaseBusiness',20,'gold')+'<span>I provide a service<small>Continue as service provider</small></span>'+icon('ArrowRight'),'role')}</div>`}</section></main>`
+  <section>
+    <div class="dots">${introSlides.map((_,i)=>button('step:'+i,'',ui.step===i?'on':'','Step '+(i+1),`aria-current="${ui.step===i}"`)).join('')}</div>
+    <div class="intro-window"><div class="intro-track" style="--step:${ui.step}" aria-live="polite">
+      ${introSlides.map(([title,copy],i)=>`<div aria-hidden="${i!==ui.step}"><h1>${title}</h1><p>${copy}</p></div>`).join('')}
+    </div></div>
+    <div class="intro-actions">${introActions()}</div>
+  </section></main>`
 }
 function login(){
-  const pro=ui.role==='provider', create=ui.signup
-  return `<main class="login">${button('back',icon('ArrowLeft',16)+' Change role','line muted')}
-  <div class="badge">${pro?'Service provider':'Customer'}</div><h1>${create?'Create account':'Welcome back'}</h1>
-  <p>${pro?'Manage your jobs, requests and earnings.':'Find and book trusted help near you.'}</p>
+  const pro=ui.role==='provider',create=ui.signup
+  const head=`${button('back',icon('ArrowLeft',16)+' Change role','line muted')}
+    <div class="badge">${pro?'Service provider':'Customer'}</div>`
+  if(challenge){
+    const phone=challenge.method==='phone'
+    return `<main class="login code-entry">${head}
+      <h1>Enter your code</h1><p>Check ${phone?'your text messages':'your inbox'} for a code sent to <strong>${esc(challenge.contact)}</strong>.</p>
+      <form id="verify-code">
+        ${field('code','One-time code','Enter code','text','inputmode="numeric" autocomplete="one-time-code" maxlength="10"')}
+        ${submit('Verify and continue','yellow')}
+        ${button('resend','Resend code','link center','','disabled')}
+        ${button('edit-contact',phone?'Change phone number':'Change email','line link center')}
+      </form></main>`
+  }
+  const phone=ui.authMethod==='phone'
+  const otp=`<h1>Sign in to HelpAura</h1><p>Choose one way to receive your code.</p>
+    <div class="segments auth-tabs">
+      ${button('method:email',icon('Mail',17)+' Email',phone?'line':'chosen line','',`aria-pressed="${!phone}"`)}
+      ${button('method:phone',icon('Phone',16)+' Phone',phone?'chosen line':'line','',`aria-pressed="${phone}"`)}
+    </div>
+    <form id="request-code">
+      ${phone?field('identifier','Mobile number','+91 98765 43210','tel','autocomplete="tel" maxlength="28"'):
+        field('identifier','Email address','you@example.com','email','autocomplete="email" autocapitalize="none" maxlength="254"')}
+      ${otpEnabled?'':`<small class="delivery-note">Email and SMS delivery aren’t connected in this preview. You can use the demo below.</small>`}
+      ${otpEnabled?submit(phone?'Send SMS code':'Send email code','yellow'):'<button type="submit" class="primary yellow" disabled>Send code</button><div class="error" role="alert"></div>'}
+    </form>`
+  const local=`<h1>${create?'Create local profile':'Local sign-in'}</h1><p>Use your on-device test profile.</p>
   <form id="auth">${create?field('name','Full name','Your name','text','maxlength="60" autocomplete="name"'):''}
   ${create&&pro?`<label>Service you provide<select name="trade">${categories.map(c=>`<option value="${c.id}">${c.label}</option>`).join('')}</select></label>`:''}
   ${field('contact','Phone or email','+91 98765 43210','text','autocomplete="username" maxlength="100" autocapitalize="none"')}
   ${field('password','Password',create?'At least 8 characters':'••••••••','password',`autocomplete="${create?'new':'current'}-password" maxlength="128"`)}
   ${submit(create?'Sign up':'Log in')}</form>
-  <div class="center">${create?'Already have an account?':'New to HelpAura?'} ${button('toggle-auth',create?'Log in':'Create account','link')}</div>
-  ${button('demo','Try the '+(pro?'provider':'customer')+' demo','primary outline wide')}
-  ${button('modal:pair',icon('Phone',16)+' Pair two devices','line link center pair-link')}
-  <p class="note">Use sample details and a unique test password. The local demo stays on this device.</p></main>`
+  <div class="center">${create?'Already have an account?':'New to HelpAura?'} ${button('toggle-auth',create?'Log in':'Create account','link')}</div>`
+  return `<main class="login">${head}${ui.localLogin?local:otp}
+  ${otpEnabled?'':`<div class="demo-options">
+    ${button('local-login',ui.localLogin?'Use a one-time code':'Use a local password','link center wide')}
+    ${button('demo','Try the '+(pro?'provider':'customer')+' demo','primary outline wide')}
+    ${button('modal:pair',icon('Phone',16)+' Pair two devices','line link center pair-link')}
+    <p class="note">Use sample details for on-device demos.</p></div>`}</main>`
 }
 function card(p:Provider){
   return button('provider:'+p.id,`<span class="row top">${avatar(p.name)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
@@ -171,7 +204,8 @@ function home(){
   return `<div class="stack spaced"><div class="row">
   ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><small>Your location</small><strong class="line">${esc(u.city)} ${icon('ChevronDown',14)}</strong></span>`,'location')}
   ${button('modal:alerts',icon('Bell')+(u.unread?'<i></i>':''),'round','Notifications, '+u.unread+' new')}</div>
-  <div class="promo">
+  <div class="promo" role="region" aria-label="Service offers">
+    ${button('pause-offers','<span></span>','offer-pause','Pause offers','aria-pressed="false"')}
     <div class="slides" aria-label="Offers">
       <section class="offer offer0"><div><span class="badge yellow">Limited offer</span><h2>20% off plumbing</h2><p>On your first booking this week</p></div></section>
       <section class="offer offer1"><div><span class="badge yellow">New</span><h2>Deep cleaning from ₹599</h2><p>Eco-friendly supplies included</p></div></section>
@@ -338,6 +372,15 @@ export function sheetView(){
   const u=current(), p=selected()
   let title='',body=''
   switch(ui.modal){
+    case 'logout':{
+      title=paired?'Disconnect both devices?':'Log out of HelpAura?'
+      body=`<div class="stack logout-check">
+        <p>${paired?'This ends the paired demo on both devices and clears the temporary jobs and messages.':'You’ll need to sign in again to access your profile and jobs.'}</p>
+        ${button('confirm-logout',icon('LogOut',18)+(paired?' Disconnect':' Log out'),'primary red wide')}
+        ${button('close',paired?'Stay connected':'Stay signed in','primary outline wide','','autofocus')}
+      </div>`
+      break
+    }
     case 'pair':{
       const customer=ui.role==='customer'
       title='Pair two devices'

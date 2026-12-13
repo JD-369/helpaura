@@ -1,6 +1,24 @@
-# HelpAura 1.3
+# HelpAura 1.4
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Changes in 1.4
+
+- Next, Skip and swipes move the onboarding text without reloading the photo. Log out asks for confirmation, including in a paired session.
+- Each home offer stays still for three seconds after scrolling stops. Swipe manually or use the pause button. Autoplay starts paused when the device requests reduced motion.
+- Choose **Email** or **Phone** for a single one-time code. Delivery is off until a project is connected. Use **Try the customer demo**, **Try the provider demo** or **Use a local password** in the offline build.
+- The GitHub Actions APK installs separately as `app.helpaura.preview.v14`. It starts with empty storage and leaves earlier installations untouched.
+
+## Connect Supabase
+
+1. In Supabase Auth, enable [email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless) and put the numeric code `{{ .Token }}` in both the Magic Link and Confirm signup email templates. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) to reach users outside the project team.
+2. Enable [phone login](https://supabase.com/docs/guides/auth/phone-login) and configure an SMS provider in Supabase. Keep sender credentials there. Allow signups for first-time users and configure rate limits before opening delivery to the public.
+3. In GitHub → Settings → Secrets and variables → Actions → Variables, set `SUPABASE_URL` to your project URL (`https://PROJECTREF.supabase.co`) and `SUPABASE_PUBLISHABLE_KEY` to your public `sb_publishable_…` key. Both values ship in the app. Never supply secret or service-role keys. Local builds use the same two environment variables with `node build.mjs`.
+4. Open Actions → HelpAura preview → Run workflow and install the newly built APK. Existing installations do not pick up the variables. To switch back to the offline build, remove both variables and rebuild.
+
+A connected build hides the demo sign-in options. Each request goes only to the selected email address or SMS number. Ten-digit Indian mobile numbers default to +91. Include the country code for other numbers. Verify each method with a test recipient before rollout. Signing in separately by email and phone can create different accounts. The app does not link identities.
+
+Supabase verifies identity only. The access token stays in memory until logout, expiry or reload. User roles are local choices with no server permissions. Profiles, requests and messages still use local demo storage. Deleting a profile on this device does not remove the Supabase user. A production deployment needs server-side authorization, storage and account management.
 
 ## Changes in 1.3
 
@@ -13,7 +31,6 @@ Drag the booking cards horizontally to move between Current and Previous. The ac
 - Tap **Use current location** for a one-time location request. The Android preview uses Android Geocoder. Other builds send coordinates to [Photon](https://photon.komoot.io/) for an approximate address based on [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Check the result before submitting. Manual entry works without location permission. Use a dedicated geocoding service for production volume.
 - Tap the name or photo on **Profile** to edit details. Account deletion requires a reason and typing `delete`. The demo does not retain deletion feedback.
 - Profile and job text chats check for phone numbers, including digit words, country codes, common keyboard substitutions and fragments across messages. This client-side heuristic may miss disguises or reject harmless text. It does not analyse voice, photos or live calls.
-- The GitHub Actions APK installs separately as `app.helpaura.preview.v13`. It starts with empty storage and leaves earlier installations untouched. Local builds keep the original app ID and storage keys for upgrades with the original signing key.
 
 ## Try a booking
 
@@ -23,7 +40,7 @@ Run `node build.mjs` with Node 24.12 or later. Open `www/index.html` in a recent
 2. Open **Profile → Edit** to change the name, phone, email, city and default address. The sign-in ID stays the same. Sample providers are in Kochi. The PCC badge uses a sample certificate flag only.
 3. Book an available provider or open **Post**. Choose start and end dates and times. The preview uses the listed amounts as hourly rates. A posted job allows an editable hourly rate. Charges include every minute, including overnight hours, and round to the nearest paise. A 36-hour job at ₹350 per hour totals ₹12,600.
 4. Add a photo or record up to 60 seconds of audio. You can review and remove either before submitting. For **Emergency**, the expiry is 1–60 minutes from posting, defaulting to 60. Open requests expire automatically while active or on the next launch. Requests with a selected quote remain in My requests.
-5. Switch roles through **Profile → Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept a direct booking, or have the customer choose your quote, to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. **Mark complete** closes the job.
+5. Switch roles through **Profile → Log out → confirm Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept a direct booking, or have the customer choose your quote, to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. **Mark complete** closes the job.
 6. Customers can cancel active work from **Bookings** or **My requests** with a required reason. Before travel, the estimated refund is 100%. After travel starts, 75% is deducted and 25% is refundable. If travel starts during confirmation, review the updated estimate before proceeding. Previous bookings show the reason and amounts.
 
 ## Test two-way audio
@@ -40,7 +57,7 @@ Alternatively, serve the app on localhost and open two tabs in one browser profi
 
 ## Data and limits
 
-Regular demo profiles, requests, bookings, chat history, favourites and notices are stored locally. Media is stored in IndexedDB. Clearing app storage resets the demo. Test passwords use salted PBKDF2 through Web Crypto. This is editable client-side data. There is no production authentication, payment or refund processing, provider verification service, real dispatch, background ringing or push notification system. Pre-booking replies, reviews, transactions, promotions and starting earnings are examples. Never rely on this demo for emergency assistance.
+Regular demo profiles, requests, bookings, chat history, favourites and notices are stored locally. Media is stored in IndexedDB. Clearing app storage resets the demo. Test passwords use salted PBKDF2 through Web Crypto. This is editable client-side data. There is no hosted marketplace, payment or refund processing, provider verification service, real dispatch, background ringing or push notification system. Pre-booking replies, reviews, transactions, promotions and starting earnings are examples. Never rely on this demo for emergency assistance.
 
 ## Build and test
 
@@ -59,7 +76,7 @@ npx playwright install chromium
 npm test
 ```
 
-Set BROWSER_CHANNEL to chrome to use an installed Google Chrome. The Playwright suite covers four viewport sizes, both roles, account creation and login, request completion, navigation, chat escaping, busy providers, booking cancellation and reload persistence. Additional tests use simulated microphones in two tabs and separate browser contexts for media, real WebRTC audio tracks, acceptance, travel, refund changes and emergency expiry.
+Set BROWSER_CHANNEL to chrome to use an installed Google Chrome. The sign-in tests simulate Supabase responses without sending email or SMS. They check channel selection, invalid codes, resend, session handling, logout confirmation, onboarding and banner timing. The Playwright suite covers four viewport sizes, both roles, account creation and login, request completion, navigation, chat escaping, busy providers, booking cancellation and reload persistence. Additional tests use simulated microphones in two tabs and separate browser contexts for media, real WebRTC audio tracks, acceptance, travel, refund changes and emergency expiry.
 
 ## Capacitor projects
 

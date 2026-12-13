@@ -2,7 +2,13 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const read = path => readFileSync(path,'utf8')
-const modules = ['data','icons','pricing','contact','location','model','pair','views','bookings','media','calls','app']
+// Only a Supabase project URL and a browser-safe publishable key may be embedded.
+const origin=(process.env.SUPABASE_URL||'').trim().replace(/\/$/,'')
+const key=(process.env.SUPABASE_PUBLISHABLE_KEY||'').trim()
+if((origin||key)&&(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))){
+  throw Error('Set both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, or leave both unset for the offline preview.')
+}
+const modules = ['data','icons','pricing','contact','location','model','otp','pair','views','motion','bookings','media','calls','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
   // All internal imports are single-line named imports, without aliases.
@@ -15,6 +21,7 @@ const styles = read('src/app.css').replace(/url\(([-a-z]+\.jpg)\)/g, (_,name) =>
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="otp-origin" content="${origin}"><meta name="otp-key" content="${key}">
 <meta name="theme-color" content="#101a30"><title>HelpAura</title>
 <style>${styles}</style></head><body>
 <div id="phone"><div id="app"></div><dialog id="sheet" aria-labelledby="sheet-title"></dialog><dialog id="call" aria-label="Voice call"></dialog><div id="toast" role="status"></div></div>
@@ -22,4 +29,5 @@ const html = `<!doctype html>
 <script type="module">${script}</script></body></html>`
 mkdirSync('www',{recursive:true})
 writeFileSync('www/index.html',html)
+writeFileSync('www/auth-origin.txt',origin+'\n')
 console.log('Built HelpAura in www/index.html')

@@ -11,7 +11,7 @@ export type Job = {
   photo?:string, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
 }
 export type Account = {
-  id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
+  verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
   city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
@@ -34,13 +34,17 @@ function init():Database {
     details:'',phone:'',date:'',urgent:i===1}))
   return {users:[],session:'',jobs}
 }
-const key='hepaura.v1'
+// Keep the OTP workspace separate from demo accounts. A stored ID is never OTP proof.
+const authOrigin=document.querySelector<HTMLMetaElement>('meta[name="otp-origin"]')?.content||''
+export const storageKey=authOrigin?'helpaura.otp.'+authOrigin:'hepaura.v1'
+const key=storageKey
 function load():Database {
   try {const raw=localStorage.getItem(key); if(raw)return JSON.parse(raw)} catch {}
   return init()
 }
 export const db=load()
-try {db.session=sessionStorage.getItem(key)??db.session} catch {}
+if(authOrigin)db.session=''
+else try {db.session=sessionStorage.getItem(key)??db.session} catch {}
 // Upgrade existing local bookings without changing their originally agreed prices.
 export function migrate(){
   for(const u of db.users){
@@ -72,8 +76,8 @@ export function startPair(role:Role){
 export function save(){
   if(paired)return true
   try {
-    sessionStorage.setItem(key,db.session)
-    const raw=JSON.stringify(db)
+    if(!authOrigin)sessionStorage.setItem(key,db.session)
+    const raw=JSON.stringify(authOrigin?{...db,session:''}:db)
     if(lastSnapshot!==raw)localStorage.setItem(key,raw)
     lastSnapshot=raw
     return true
@@ -84,7 +88,7 @@ export function reloadStore(raw:string){
   db.users=incoming.users
   db.jobs=incoming.jobs
   if(!current())db.session=''
-  lastSnapshot=JSON.stringify(db)
+  lastSnapshot=JSON.stringify(authOrigin?{...db,session:''}:db)
 }
 export function expired(j:Job,now=Date.now()){
   return !!(j.urgent&&!j.assigned&&!j.cancelled&&j.expiresAt&&j.expiresAt<=now)
