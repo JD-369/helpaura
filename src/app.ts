@@ -1,6 +1,6 @@
 import { inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced } from './motion.ts'
-import { challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
+import { openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
@@ -90,8 +90,12 @@ function render(preserve=false,message=''){
   checkUrgent()
 }
 function modal(name:string){
+  if(emailLinks&&['cloud','pair','manual-pair'].includes(name)){
+    if(current()||root.querySelector('form[data-pending]'))return
+    resetCode()
+  }
   if(name==='pair'||name==='manual-pair'){
-    if(paired||otpEnabled)return
+    if(paired||(otpEnabled&&(!emailLinks||current())))return
     ui.role=current()?.role||ui.role
   }
   ui.modal=name
@@ -176,7 +180,7 @@ function handle(action:string,el:HTMLElement){
     case 'toggle-auth':ui.signup=!ui.signup;break
     case 'demo':if(!otpEnabled)start(preview(ui.role));return
     case 'solo':{
-      if(otpEnabled||paired)return
+      if(paired||(otpEnabled&&(!emailLinks||current())))return
       const role=current()?.role||ui.role
       start(startPair(role,true))
       if(role==='customer'){ui.page='emergency';render()}
@@ -372,20 +376,20 @@ function refreshCodeTimer(){
   if(!button)return
   const secs=remaining()
   button.disabled=secs>0||!!button.form?.dataset.pending
-  const label=secs?'Resend in '+secs+'s':'Resend code'
+  const label=secs?'Resend in '+secs+'s':emailLinks?'Resend link':'Resend code'
   if(button.textContent!==label)button.textContent=label
 }
 async function submitCode(form:HTMLFormElement,resend=false){
   if(form.dataset.pending)return
   const data=new FormData(form)
-  const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
+  const submit=form.querySelector<HTMLButtonElement>('button[type=submit], [data-act=resend]')!
   const error=form.querySelector<HTMLElement>('.error')!
   const old=submit.textContent
   form.dataset.pending='true'
   error.textContent=''
   submit.disabled=true
   const verifying=form.id==='verify-code'&&!resend
-  submit.textContent=verifying?'Checking code…':'Sending code…'
+  submit.textContent=emailLinks?'Sending link…':verifying?'Checking code…':'Sending code…'
   refreshCodeTimer()
   try{
     if(verifying){
@@ -397,7 +401,7 @@ async function submitCode(form:HTMLFormElement,resend=false){
     }else{
       const target=resend?challenge!.contact:String(data.get('identifier'))
       if(await requestCode(ui.authMethod,target,ui.role)&&form.isConnected){
-        render(false,resend?'New code sent':'')
+        render(false,resend?(emailLinks?'New link sent':'New code sent'):'')
         root.querySelector<HTMLInputElement>('[name=code]')?.focus()
       }
     }
@@ -699,12 +703,40 @@ window.setInterval(()=>{checkExpiry();if(challenge)refreshCodeTimer()},1000)
 document.addEventListener('visibilitychange',checkExpiry)
 
 // The Capacitor bridge is injected by the installed native runtime.
-type Bridge={Plugins?:{App?:{addListener:(event:string,listener:()=>void)=>void,minimizeApp:()=>void}}}
+type Bridge={Plugins?:{App?:{
+  addListener:(event:string,listener:(data:{url:string})=>void)=>void
+  getLaunchUrl?:()=>Promise<{url:string}|undefined>
+  minimizeApp:()=>void
+}}}
 const nativeApp=(window as Window & {Capacitor?:Bridge}).Capacitor?.Plugins?.App
 nativeApp?.addListener('backButton',()=>{if(!back())nativeApp.minimizeApp()})
 render()
 
 ;(window as Window & {hepBack?:()=>boolean}).hepBack=back
+
+async function receiveLink(url:string){
+  if(!emailLinks||current()||paired||ui.modal)return
+  try{
+    const profile=await openEmailLink(url,()=>{
+      start()
+      flash('Your session expired. Sign in again.')
+    })
+    if(profile&&!paired&&!current()){
+      ui.role=profile.role
+      start(profile)
+    }
+  }catch(e){
+    const message=e instanceof Error?e.message:'Could not open the link. Try again.'
+    const error=root.querySelector<HTMLElement>('.login .error')
+    if(error)error.textContent=message
+    else flash(message)
+  }
+}
+if(emailLinks){
+  ;(window as Window & {helpAuraEmail?:(url:string)=>void}).helpAuraEmail=receiveLink
+  nativeApp?.addListener('appUrlOpen',event=>void receiveLink(event.url))
+  nativeApp?.getLaunchUrl?.().then(event=>{if(event?.url)void receiveLink(event.url)}).catch(()=>{})
+}
 
 window.addEventListener('storage',e=>{
   if(paired||e.key!==storageKey||!e.newValue)return

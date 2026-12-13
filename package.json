@@ -1,6 +1,6 @@
 {
   "name": "helpaura",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -10,8 +10,8 @@
     "build": "node build.mjs",
     "check": "tsc --noEmit",
     "test": "node build.mjs && node tests/connection.mjs && node tests/worker.mjs && node tests/signin.mjs && node tests/updates.mjs && node tests/mobile.mjs && node tests/bookings.mjs && node tests/features.mjs && node tests/paired.mjs",
-    "android": "npm run build && cap sync android && node permissions.mjs android && cap open android",
-    "ios": "npm run build && cap sync ios && node permissions.mjs ios && cap open ios"
+    "android": "node build.mjs --email-links && cap sync android && node permissions.mjs android && cap open android",
+    "ios": "node build.mjs --email-links && cap sync ios && node permissions.mjs ios && cap open ios"
   },
   "dependencies": {
     "@capacitor/android": "^8.0.0",

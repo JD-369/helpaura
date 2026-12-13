@@ -4,6 +4,22 @@ import { account, db, type Role, type Account } from './model.ts'
 const project=document.querySelector<HTMLMetaElement>('meta[name="otp-origin"]')?.content||''
 const publicKey=document.querySelector<HTMLMetaElement>('meta[name="otp-key"]')?.content||''
 export const otpEnabled=!!project&&!!publicKey
+export const emailLinks=otpEnabled&&document.querySelector<HTMLMetaElement>('meta[name="email-links"]')?.content==='team'
+const redirectURL='in.helpaura.mobile://auth/callback'
+const pendingKey='helpaura.login.'+project
+type LinkRequest={role:Role,contact:string,verifier:string,until:number}
+function base64url(bytes:Uint8Array){
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+}
+function loadLink():LinkRequest|undefined{
+  if(!emailLinks)return
+  try{
+    const row=JSON.parse(localStorage.getItem(pendingKey)||'null')
+    if(row&&row.until>Date.now()&&['customer','provider'].includes(row.role)&&
+       typeof row.contact==='string'&&/^[A-Za-z0-9_-]{43}$/.test(row.verifier))return row
+    localStorage.removeItem(pendingKey)
+  }catch{}
+}
 export type Method='email'|'phone'
 export type Challenge={method:Method,contact:string,role:Role}
 export let challenge:Challenge|undefined
@@ -12,6 +28,7 @@ const cooldowns=new Map<string,number>()
 export function resetCode(){
   generation++
   challenge=undefined
+  if(emailLinks)try{localStorage.removeItem(pendingKey)}catch{}
 }
 export function remaining(){
   return challenge?Math.max(0,Math.ceil(((cooldowns.get(challenge.contact)||0)-Date.now())/1000)):0
@@ -38,6 +55,10 @@ async function authRequest(path:string,body:object,bearer=''){
     const res=await fetch(project+'/auth/v1/'+path,{method:'POST',body:JSON.stringify(body),
       headers,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:controller.signal})
     if(res.status===429)throw Error('Too many attempts. Please wait before trying again.')
+    if(!res.ok&&emailLinks){
+      if(path.startsWith('token'))throw Error('This link is invalid or expired. Request a new email on this phone.')
+      throw Error('Email could not be sent. Use a Supabase team email or try again later.')
+    }
     if(!res.ok)throw Error(path==='verify'?'The code is invalid or expired. Try again.':'Could not send the code. Check your details or try later.')
     return res.status===204?{}:await res.json()
   }catch(e){
@@ -50,7 +71,23 @@ export async function requestCode(method:Method,input:string,role:Role){
   const wait=Math.ceil(((cooldowns.get(contact)||0)-Date.now())/1000)
   if(wait>0)throw Error('Try again in '+wait+' seconds.')
   const attempt=++generation
-  await authRequest('otp',method==='phone'?{phone:contact,channel:'sms',create_user:true}:{email:contact,create_user:true})
+  if(emailLinks){
+    if(method!=='email')throw Error('Use your email address.')
+    const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)))
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))
+    if(attempt!==generation)return false
+    try{
+      localStorage.setItem(pendingKey,JSON.stringify({contact,role,verifier,until:Date.now()+3600000}))
+    }catch{throw Error('Allow device storage to sign in with a link.')}
+    try{
+      await authRequest('otp?redirect_to='+encodeURIComponent(redirectURL),{
+        email:contact,create_user:true,code_challenge:base64url(new Uint8Array(digest)),code_challenge_method:'s256'
+      })
+    }catch(e){
+      if(attempt===generation)localStorage.removeItem(pendingKey)
+      throw e
+    }
+  }else await authRequest('otp',method==='phone'?{phone:contact,channel:'sms',create_user:true}:{email:contact,create_user:true})
   cooldowns.set(contact,Date.now()+60000)
   if(generation!==attempt)return false
   challenge={method,contact,role}
@@ -64,16 +101,38 @@ export function signOutCode(){
 }
 export async function verifyCode(code:string,expire:()=>void):Promise<Account|undefined>{
   const pending=challenge
-  if(!pending||!/^\d{6,10}$/.test(code))throw Error('Enter the numeric code you received.')
-  const {method,contact,role}=pending
+  if(emailLinks||!pending||!/^\d{6,10}$/.test(code))throw Error('Enter the numeric code you received.')
+  const {method,contact}=pending
   const attempt=++generation
   const result=await authRequest('verify',{[method]:contact,token:code,type:method==='email'?'email':'sms'})
   if(generation!==attempt)return
+  return finishLogin(result,pending,expire)
+}
+let exchanging=false
+export async function openEmailLink(url:string,expire:()=>void){
+  if(!emailLinks||exchanging||token)return
+  const link=new URL(url)
+  if(link.origin!=='null'||link.protocol!=='in.helpaura.mobile:'||link.host!=='auth'||
+    link.username||link.password||link.pathname!=='/callback')return
+  const flow=loadLink(),code=link.searchParams.get('code')
+  if(!flow)throw Error('Request a fresh link on this phone first.')
+  if(!code||!/^[A-Za-z0-9_-]{16,256}$/.test(code))throw Error('Link expired or invalid. Request a new email.')
+  const attempt=++generation
+  exchanging=true
+  try{
+    const result=await authRequest('token?grant_type=pkce',{auth_code:code,code_verifier:flow.verifier})
+    if(attempt!==generation||loadLink()?.verifier!==flow.verifier)return
+    return finishLogin(result,{method:'email',role:flow.role,contact:flow.contact},expire)
+  }finally{exchanging=false}
+}
+type SessionReply={user?:{id?:string,email?:string,phone?:string},access_token?:string,expires_in:number}
+function finishLogin(result:SessionReply,pending:Challenge,expire:()=>void){
+  const {method,contact,role}=pending
   const user=result?.user
   const match=method==='email'?user?.email?.toLowerCase()===contact:
     typeof user?.phone==='string'&&user.phone.replace(/^\+/,'')===contact.slice(1)
   if(!match||typeof user?.id!=='string'||!user.id||typeof result?.access_token!=='string'||!result.access_token||
-      !Number.isFinite(result.expires_in)||result.expires_in<=0)throw Error('Could not verify your identity. Request a new code.')
+      !Number.isFinite(result.expires_in)||result.expires_in<=0)throw Error('Could not verify your identity. Try signing in again.')
   const identity=project+'|'+user.id
   let profile=db.users.find(a=>a.verifiedId===identity&&a.role===role)
   if(!profile){

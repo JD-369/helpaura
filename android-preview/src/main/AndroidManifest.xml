@@ -11,10 +11,16 @@
     <application android:label="HelpAura" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:icon="@drawable/launcher" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:hardwareAccelerated="true">
-        <activity android:name="app.hepaura.preview.MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
+        <activity android:name="app.hepaura.preview.MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="in.helpaura.mobile" android:host="auth" android:path="/callback"/>
             </intent-filter>
         </activity>
     </application>

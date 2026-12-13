@@ -396,3 +396,9 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 .cloud-project summary{cursor:pointer;font-weight:600}
 .cloud-project label{margin-top:12px}
 #cloud-login [name=access]{font-size:16px}
+
+.login.email-login form{margin-top:24px}
+.email-login p strong{overflow-wrap:anywhere}
+.email-login form small{font-size:13px;line-height:1.45}
+.email-login form small svg{flex:none}
+.email-login .primary:disabled{opacity:.66}

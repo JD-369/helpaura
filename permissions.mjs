@@ -10,6 +10,14 @@ function insert(path,marker,items){
   writeFileSync(path,source)
 }
 if(platform==='android'){
+  insert('android/app/src/main/AndroidManifest.xml','</activity>',[
+    ['in.helpaura.mobile',`<intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="in.helpaura.mobile" android:host="auth" android:path="/callback"/>
+            </intent-filter>`]
+  ])
   insert('android/app/src/main/AndroidManifest.xml','</manifest>',
     ['INTERNET','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','RECORD_AUDIO','MODIFY_AUDIO_SETTINGS'].map(name=>[
       'android.permission.'+name,'    <uses-permission android:name="android.permission.'+name+'"/>'
@@ -25,6 +33,13 @@ if(platform==='android'){
     ['NSPhotoLibraryUsageDescription','Choose a photo to attach to your service request.'],
     ['NSLocalNetworkUsageDescription','Connect directly to the other device during a paired demo.']
   ].filter(([key])=>!xml.includes('<key>'+key+'</key>'))
+  const scheme=xml.includes('<string>in.helpaura.mobile</string>')?'':'<dict><key>CFBundleURLSchemes</key><array><string>in.helpaura.mobile</string></array></dict>'
+  if(scheme&&xml.includes('<key>CFBundleURLTypes</key>')){
+    xml=xml.replace(/(<key>CFBundleURLTypes<\/key>\s*<array>)/,'$1'+scheme)
+    if(!xml.includes(scheme))throw Error('Check CFBundleURLTypes in Info.plist')
+  }
   const entries=additions.map(([key,reason])=>'\t<key>'+key+'</key>\n\t<string>'+reason+'</string>\n').join('')
-  writeFileSync(path,xml.slice(0,end)+entries+xml.slice(end))
+  const urls=xml.includes('<key>CFBundleURLTypes</key>')?'':'<key>CFBundleURLTypes</key><array>'+scheme+'</array>'
+  const close=xml.lastIndexOf('</dict>')
+  writeFileSync(path,xml.slice(0,close)+entries+urls+xml.slice(close))
 }else throw Error('Choose android or ios')

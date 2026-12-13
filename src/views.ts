@@ -1,5 +1,5 @@
 import { inCloud, cloudSettings } from './cloud.ts'
-import { otpEnabled, challenge, type Method } from './otp.ts'
+import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
 import { canQuote } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
@@ -60,6 +60,25 @@ function login(){
   const pro=ui.role==='provider',create=ui.signup
   const head=`${button('back',icon('ArrowLeft',16)+' Change role','line muted')}
     <div class="badge">${pro?'Service provider':'Customer'}</div>`
+  if(emailLinks){
+    if(challenge)return `<main class="login code-entry email-login">${head}
+      <h1>Check your inbox</h1>
+      <p>Open the link sent to <strong>${esc(challenge.contact)}</strong> on this phone to sign in to HelpAura.</p>
+      <form id="verify-code">
+        <div class="error" role="alert"></div>
+        <button type="button" class="primary yellow" data-act="resend" disabled>Resend link</button>
+        ${button('edit-contact','Change email','line link center')}
+      </form></main>`
+    return `<main class="login email-login">${head}
+      <h1>Sign in with email</h1>
+      <p>We’ll email you a one-time link. Open it on this phone to continue.</p>
+      <form id="request-code">
+        ${field('identifier','Email address','you@example.com','email','autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254"')}
+        <small class="line muted">${icon('Mail',17)} Supabase team emails only during testing</small>
+        ${submit('Send sign-in link','yellow')}
+      </form>
+      <div class="demo-options">${testOptions()}</div></main>`
+  }
   if(challenge){
     const phone=challenge.method==='phone'
     return `<main class="login code-entry">${head}

@@ -1,12 +1,20 @@
-# HelpAura 1.8
+# HelpAura 1.9
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Email sign-in on mobile
+
+The 1.9 Android test APK uses the Supabase team email sender. Select a role, enter a project team email address, then open the newest sign-in or confirmation link on the same phone. Select HelpAura if prompted. SMS and numeric OTP are hidden in this build. The separate **Connect to Supabase** action starts the temporary two-device test using a role code. Email login alone does not connect that test.
+
+The mobile build uses `node build.mjs --email-links`. The default project is the public client configuration in src/cloud.ts. Override both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY together for another project. Allow the exact redirect `in.helpaura.mobile://auth/callback` in Authentication → URL Configuration and enable email signups, confirmation and magic links. No private credentials belong in a client build. The local browser demo remains available with `node build.mjs` without environment variables.
+
+The app generates a PKCE verifier on the requesting device and holds it locally for the pending link. A new attempt replaces it. It is discarded after sign-in or cancellation and rejected after one hour. The app only accepts a matching Supabase identity. Tokens stay in memory. Sign in again after closing the app. The APK installs separately from 1.8.
 
 ## Supabase database test on separate networks
 
 1. In a dedicated Supabase test project, open **SQL Editor → New query** and run [supabase/helpaura.sql](supabase/helpaura.sql). Save the returned customer and worker codes privately. Each run issues a separate pair valid for seven days. Reuse the two codes from the same row. They are bearer credentials and are never needed in chat or GitHub.
-2. The 1.8 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
-3. Install the 1.8 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under the demo options, and enter the corresponding role code. The app remembers only the URL and publishable key.
+2. The 1.9 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
+3. Install the 1.9 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under Test emergency alerts, and enter the corresponding role code. The app remembers only the URL and publishable key.
 4. Switch the worker online. On the customer device tap **Emergency → Fill sample emergency → Send emergency request**. Tap the worker popup, send a quote and select it under **Post → My requests**. Reconnect using the same codes to see the stored jobs.
 
 This private test connects one customer to one worker. All provider listings route to that test worker. A server-side PostgreSQL function handles posted jobs, direct bookings, quotes, status changes, cancellation estimates, receipts, text chat after acceptance and earnings from completed work. It checks the role code on each operation and locks the test row while changing state. The app polls every 2.5 seconds while visible. Other app modes are separate. The test uses fictional data only. Job descriptions, addresses and messages are visible to the other tester. Profile edits are temporary. Attachments, live calls, payments, production identity and background push are outside this test.
@@ -44,12 +52,12 @@ Profile → Edit accepts a photo, contact details, an introduction and sample go
 - Choose **Email** or **Phone** for a single one-time code. Delivery is off until a project is connected. Use **Try the customer demo**, **Try the provider demo** or **Use a local password** in the offline build.
 - The GitHub Actions APK installs separately as `app.helpaura.preview.v14`. It starts with empty storage and leaves earlier installations untouched.
 
-## Connect Supabase
+## Optional numeric OTP build (separate from the 1.9 link build)
 
 1. In Supabase Auth, enable [email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless) and put the numeric code `{{ .Token }}` in both the Magic Link and Confirm signup email templates. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) to reach users outside the project team.
 2. Enable [phone login](https://supabase.com/docs/guides/auth/phone-login) and configure an SMS provider in Supabase. Keep sender credentials there. Allow signups for first-time users and configure rate limits before opening delivery to the public.
 3. In GitHub → Settings → Secrets and variables → Actions → Variables, set `SUPABASE_URL` to your project URL (`https://PROJECTREF.supabase.co`) and `SUPABASE_PUBLISHABLE_KEY` to your public `sb_publishable_…` key. Both values ship in the app. Never supply secret or service-role keys. Local builds use the same two environment variables with `node build.mjs`.
-4. Open Actions → HelpAura preview → Run workflow and install the newly built APK. Existing installations do not pick up the variables. To switch back to the offline build, remove both variables and rebuild.
+4. Run `node build.mjs` with both environment variables and without `--email-links` for the numeric OTP variant. The standard CI preview uses links.
 
 A connected build hides the demo sign-in options. Each request goes only to the selected email address or SMS number. Ten-digit Indian mobile numbers default to +91. Include the country code for other numbers. Verify each method with a test recipient before rollout. Signing in separately by email and phone can create different accounts. The app does not link identities.
 

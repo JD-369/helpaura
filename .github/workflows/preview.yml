@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node build.mjs
+      - run: node build.mjs --email-links
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
@@ -39,10 +39,10 @@ jobs:
       - name: Prepare preview
         run: |
           mkdir preview
-          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.8.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.8.apk
-          unzip -p preview/HelpAura-1.8.apk assets/index.html | cmp - www/index.html
-          cp www/index.html preview/HelpAura-1.8.html
+          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.9.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.9.apk
+          unzip -p preview/HelpAura-1.9.apk assets/index.html | cmp - www/index.html
+          cp www/index.html preview/HelpAura-1.9.html
       - uses: actions/upload-artifact@v4
         with:
           name: HelpAura-preview
@@ -50,7 +50,7 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: preview/HelpAura-1.8.apk
+          path: preview/HelpAura-1.9.apk
           archive: false
           retention-days: 30
   test:
@@ -77,5 +77,6 @@ jobs:
       - name: Verify hosted test endpoint rejects an invalid code
         continue-on-error: true
         run: node tests/check-endpoint.mjs
+      - run: node build.mjs --email-links && node tests/email-link.mjs
       - run: npm test
       - run: npm run check

@@ -76,7 +76,31 @@ public final class MainActivity extends Activity {
     private boolean isAuthEndpoint(Uri uri) {
         if (authOrigin.isEmpty() || !authOrigin.equals(uri.getScheme() + "://" + uri.getAuthority())) return false;
         String path = uri.getPath();
-        return "/auth/v1/otp".equals(path) || "/auth/v1/verify".equals(path) || "/auth/v1/logout".equals(path);
+        return "/auth/v1/token".equals(path) || "/auth/v1/otp".equals(path) || "/auth/v1/verify".equals(path) || "/auth/v1/logout".equals(path);
+    }
+    private boolean pageReady;
+    private String pendingLink;
+
+    // Only pass an authorization code to the bundled page. Never navigate the WebView to an intent URL.
+    private void readLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || authOrigin.isEmpty()) return;
+        Uri uri = intent.getData();
+        if (uri == null || !"in.helpaura.mobile".equals(uri.getScheme())
+            || !"auth".equals(uri.getEncodedAuthority()) || !"/callback".equals(uri.getEncodedPath())) return;
+        String code = uri.getQueryParameter("code");
+        pendingLink = "in.helpaura.mobile://auth/callback";
+        if (code != null && code.matches("[a-zA-Z0-9_-]{16,256}")) pendingLink += "?code=" + code;
+        deliverLink();
+    }
+    private void deliverLink() {
+        if (!pageReady || pendingLink == null || !PAGE.equals(web.getUrl())) return;
+        String link = pendingLink;
+        pendingLink = null;
+        web.evaluateJavascript("window.helpAuraEmail?.(" + JSONObject.quote(link) + ")", null);
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        readLink(intent);
     }
     private PermissionRequest pendingMic;
     private ValueCallback<Uri[]> photoCallback;
@@ -243,6 +267,10 @@ public final class MainActivity extends Activity {
             if (origin != null && origin.matches("https://[a-z0-9]+[.]supabase[.]co")) authOrigin = origin;
         } catch (IOException ignored) { /* Offline preview. */ }
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                pageReady = PAGE.equals(url);
+                deliverLink();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 return !PAGE.equals(req.getUrl().toString());
             }
@@ -263,7 +291,8 @@ public final class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
         });
-        if (authOrigin.isEmpty()) web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
+        web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
+        if (state == null) readLink(getIntent());
         web.loadUrl(PAGE);
     }
 

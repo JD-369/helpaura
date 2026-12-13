@@ -8,6 +8,11 @@ const key=(process.env.SUPABASE_PUBLISHABLE_KEY||'').trim()
 if((origin||key)&&(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))){
   throw Error('Set both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, or leave both unset for the offline preview.')
 }
+// The installed test build uses the same public project as the emergency test.
+const emailLinks=process.argv.includes('--email-links')
+const defaults=read('src/cloud.ts').match(/const testProject=\{origin:'([^']+)',key:'(sb_publishable_[A-Za-z0-9_-]+)'\}/)
+const authURL=origin||(emailLinks?defaults[1]:'')
+const authKey=key||(emailLinks?defaults[2]:'')
 const modules = ['data','icons','pricing','contact','location','model','otp','pair','cloud','views','motion','bookings','media','calls','urgent','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
@@ -21,7 +26,8 @@ const styles = read('src/app.css').replace(/url\(([-a-z]+\.jpg)\)/g, (_,name) =>
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="otp-origin" content="${origin}"><meta name="otp-key" content="${key}">
+<meta name="otp-origin" content="${authURL}"><meta name="otp-key" content="${authKey}">
+<meta name="email-links" content="${emailLinks?'team':''}">
 <meta name="theme-color" content="#101a30"><title>HelpAura</title>
 <style>${styles}</style></head><body>
 <div id="phone"><div id="app"></div><dialog id="sheet" aria-labelledby="sheet-title"></dialog><dialog id="call" aria-label="Voice call"></dialog><div id="toast" role="status"></div></div>
@@ -29,5 +35,5 @@ const html = `<!doctype html>
 <script type="module">${script}</script></body></html>`
 mkdirSync('www',{recursive:true})
 writeFileSync('www/index.html',html)
-writeFileSync('www/auth-origin.txt',origin+'\n')
+writeFileSync('www/auth-origin.txt',authURL+'\n')
 console.log('Built HelpAura in www/index.html')
