@@ -3,7 +3,7 @@ import { refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
 export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
 export type Job = {
-  quotes?:Bid[],selectedQuote?:string,
+  postedAt?:number, completedAt?:number, quotes?:Bid[],selectedQuote?:string,
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
   customer?:string, providerId?:string, schedule?:Schedule, displayTime?:string,
@@ -11,6 +11,7 @@ export type Job = {
   photo?:string, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
 }
 export type Account = {
+  about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
   verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
   city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
@@ -22,7 +23,7 @@ export function account(role:Role,name:string,contact:string,demo=false):Account
   return {id:demo?role:uid(),role,name,contact,salt:'',hash:'',trade:'plumber',
     city:locations[0],email:contact.includes('@')?contact:'',phone:contact.includes('@')?'':contact,address:'',favorites:sample?['p2']:[],bookings:sample?structuredClone(bookings):[],
     notices:sample?structuredClone(notifications):[],unread:sample?notifications.length:0,
-    online:true,chats:{}}
+    online:role!=='provider'||demo,chats:{}}
 }
 function init():Database {
   const jobs:Job[] = [
@@ -98,7 +99,7 @@ export function providerName(j:Job){
   return j.quotes?.find(b=>b.id===j.selectedQuote)?.name||providers.find(p=>p.id===j.providerId)?.name||db.users.find(a=>a.id===j.assigned)?.name||'Service request'
 }
 export function canContact(j:Job|undefined){
-  return !!(j&&j.assigned&&!archived(j)&&j.owner!=='sample'&&
+  return !!(j&&(current()?.role!=='provider'||current().online)&&j.assigned&&!archived(j)&&j.owner!=='sample'&&
     (j.owner===db.session||j.assigned===db.session))
 }
 export function canAccept(j:Job,u:Account){

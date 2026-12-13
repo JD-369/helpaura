@@ -5,7 +5,9 @@ import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
 import { paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
 import { leavePair, pairing, sendPair } from './pair.ts'
-import { receiveMedia } from './media.ts'
+import { checkUrgent, hideUrgent, enableChime } from './urgent.ts'
+import { proofTypes } from './views.ts'
+import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
@@ -53,7 +55,13 @@ function render(preserve=false,message=''){
   const fromIntro=!!root.querySelector('.intro')
   const fromLogin=!!root.querySelector('.login')
   offers?.destroy()
+  const oldPage=root.querySelector<HTMLElement>('main.worker')?.dataset.page
   root.innerHTML=view()
+  if(oldPage&&oldPage!==ui.page&&!reduced()){
+    root.querySelector('main.worker')?.animate([
+      {opacity:.4,transform:'translate3d(0,12px,0)'},{opacity:1,transform:'none'}
+    ],{duration:255,easing:'cubic-bezier(.2,.8,.22,1)'})
+  }
   if(!reduced()&&((fromIntro&&ui.page==='login')||(fromLogin&&ui.page!=='login'))){
     const back=ui.page==='intro'
     root.querySelector('main')?.animate([{opacity:0.24,transform:'translateX('+(back?-18:18)+'px)'},{opacity:1,transform:'none'}],
@@ -77,6 +85,7 @@ function render(preserve=false,message=''){
   if(rail)rail.scrollLeft=horizontal||0
   if(!save())flash('Storage unavailable. Changes are temporary.')
   else if(message)flash(message)
+  checkUrgent()
 }
 function modal(name:string){
   ui.modal=name
@@ -103,7 +112,7 @@ function start(user?:Account){
   endCall()
   db.session=user?.id||''
   migrate()
-  Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,localLogin:false,authMethod:'email',query:'',category:'',offer:0,requests:false,posted:'',dashboardTab:'nearby',past:false,trade:'plumber'})
+  Object.assign(ui,{page:user?'home':'intro',step:2,signup:false,localLogin:false,authMethod:'email',query:'',category:'',offer:0,requests:false,posted:'',past:false,trade:'plumber'})
   render()
 }
 function back(){
@@ -120,7 +129,7 @@ function back(){
     if(rail)rail.scrollLeft=ui.horizontal
     return true
   }else if(ui.page==='home')return false
-  else if(['favorites','transactions','privacy','terms','delete'].includes(ui.page)&&current().role==='customer')ui.page='profile'
+  else if(['favorites','transactions','privacy','terms','delete'].includes(ui.page))ui.page='profile'
   else ui.page='home'
   render()
   return true
@@ -216,19 +225,41 @@ function handle(action:string,el:HTMLElement){
       return
     }
     case 'again':ui.posted='';break
-    case 'nearby':case 'mine':ui.dashboardTab=cmd;break
-    case 'online':u.online=!u.online;return render(true)
+    case 'dismiss-urgent':hideUrgent();return
+    case 'open-urgent':{
+      hideUrgent()
+      if(!u.online||!db.jobs.some(j=>j.id===value&&canAccept(j,u)))return flash('Request no longer available')
+      ui.page='requests'
+      render()
+      root.querySelector<HTMLElement>('[data-job="'+value+'"]')?.scrollIntoView({behavior:reduced()?'instant':'smooth',block:'center'})
+      return
+    }
+    case 'nearby':ui.page='requests';break
+    case 'mine':ui.page='bookings';ui.past=false;break
+    case 'online':{
+      if(u.role!=='provider')return
+      u.online=!u.online
+      if(u.online)enableChime()
+      render(true)
+      const slider=root.querySelector('.slider span')
+      if(slider&&!reduced())slider.animate([
+        {transform:'translateX('+(u.online?0:26)+'px)'},{transform:'translateX('+(u.online?26:0)+'px)'}
+      ],{duration:275,easing:'cubic-bezier(.2,.83,.3,1)'})
+      root.querySelector<HTMLElement>('.availability,.offline-note')?.focus({preventScroll:true})
+      return
+    }
     case 'accept':case 'depart':case 'complete':{
+      if(u.role!=='provider'||!u.online)return
       const job=db.jobs.find(j=>j.id===value)
       if(!job||archived(job)||expired(job))return render(true,'Request no longer available')
       if(cmd==='accept'){
         if(!canAccept(job,u)||!u.online||canQuote(job))return
         job.assigned=u.id
-        ui.dashboardTab='mine'
+        ui.page='bookings';ui.past=false
       }else{
         if(job.assigned!==u.id)return
         if(cmd==='depart'&&!job.departed)job.departed=Date.now()
-        else if(cmd==='complete'&&job.departed)job.completed=today()
+        else if(cmd==='complete'&&job.departed){job.completed=today();job.completedAt=Date.now()}
         else return
       }
       sendPair(cmd,job.id)
@@ -243,6 +274,7 @@ function handle(action:string,el:HTMLElement){
 }
 document.addEventListener('click',e=>{
   const target=e.target as HTMLElement
+  if(current()?.role==='provider'||ui.role==='provider'&&ui.page==='login')enableChime()
   if(target===sheet){
     const box=sheet.getBoundingClientRect()
     if(e.clientY<box.top||e.clientX<box.left||e.clientX>box.right||e.clientY>box.bottom)closeSheet()
@@ -351,6 +383,7 @@ document.addEventListener('submit',async e=>{
   if(form.id==='delete-account'){
     if(ui.page!=='delete'||!value('reason')||data.get('confirmation')!=='delete')return error('Type delete exactly to continue.')
     const old=db.jobs.slice()
+    try{await removeProofs(u.documents||[])}catch{return error('Could not remove documents. Try again.')}
     removeAccount(u)
     deleteMedia(old.filter(j=>!db.jobs.includes(j)))
     return start()
@@ -387,6 +420,35 @@ document.addEventListener('submit',async e=>{
   }
   if(form.id==='edit'){
     if(value('phone')&&!phoneValid(value('phone')))return error('Enter a valid phone number.')
+    if(u.role==='provider'){
+      const removed=(u.documents||[]).filter(d=>data.getAll('remove').includes(d.id))
+      const keep=(u.documents||[]).filter(d=>!removed.includes(d))
+      const additions=proofTypes.flatMap((kind,i)=>{
+        const file=data.get('proof'+i)
+        return file instanceof File&&file.name?[{id:uid(),kind,file,name:file.name}]:[]
+      })
+      if(additions.some(d=>!['image/png','image/jpeg','application/pdf'].includes(d.file.type)||!d.file.size||d.file.size>5242880))
+        return error('Choose a PDF, JPG or PNG file up to 5 MB.')
+      if(keep.length+additions.length>16)return error('Remove a file first. You can keep up to 16 documents.')
+      form.dataset.pending='yes'
+      try{
+        await storeProofs(additions)
+        if(!form.isConnected||current()!==u){
+          await removeProofs(additions)
+          return error('Profile changed. Reopen Edit and try again.')
+        }
+        const previous=u.documents
+        u.documents=keep.concat(additions.map(({id,kind,name})=>({id,kind,name})))
+        if(!save()){
+          u.documents=previous
+          await removeProofs(additions)
+          return error('Not enough space to save documents.')
+        }
+        await removeProofs(removed)
+        u.about=value('about')
+      }catch{return error('Could not save documents. Check available storage.')}
+      finally{delete form.dataset.pending}
+    }
     Object.assign(u,{portrait:value('portrait'),name:value('name'),phone:value('phone'),email:value('email'),address:value('address'),city:value('city')})
     return render(false,'Profile updated')
   }
@@ -436,7 +498,7 @@ document.addEventListener('submit',async e=>{
       if(!form.isConnected)return
       const id=uid()
       const title=direct?p.job+' service':value('title')||value('details')
-      db.jobs.unshift({id,owner:u.id,providerId:direct?p.id:undefined,title,details:value('details'),category:direct?p.category:ui.trade,
+      db.jobs.unshift({id,postedAt:Date.now(),owner:u.id,providerId:direct?p.id:undefined,title,details:value('details'),category:direct?p.category:ui.trade,
         address:value('address'),budget:cost?.total||0,date:value('date'),schedule:cost?.schedule,
         phone:value('phone'),urgent,expiresAt,...files})
       if(!save()){const removed=db.jobs.shift()!;deleteMedia([removed]);return error('Not enough storage to save the booking.')}
@@ -495,6 +557,7 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',e=>{
   const input=e.target as HTMLInputElement
+  if(input.name.startsWith('proof')&&input.closest('.proof'))input.closest('.proof')!.querySelector('small')!.textContent=input.files?.[0]?.name||''
   if(input.name==='photo'&&input.files?.length)void addPhoto(input)
 })
 function pruneExpired(){
@@ -512,6 +575,7 @@ function updateClock(){
   }
 }
 function checkExpiry(){
+  checkUrgent()
   if(pruneExpired()&&(root.querySelector('[data-expiry]')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted)))render(true,'Emergency post expired')
   updateClock()
 }
@@ -547,6 +611,7 @@ function updateSession(){
     messages.scrollTop=messages.scrollHeight
     return
   }
+  if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread'].includes(ui.modal))return render(true)
   if(ui.modal||root.querySelector('form'))return
   if(ui.page==='bookings'||ui.page==='detail'||ui.requests||current().role==='provider')render(true)
 }
@@ -594,7 +659,7 @@ document.addEventListener('touchend',e=>{
   if(area==='sheet'&&dy>60&&Math.abs(dx)<dy/2)return closeSheet()
   if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
   if(area==='intro')return changeStep(ui.step+(dx<0?1:-1))
-  else if(area==='jobs')ui.dashboardTab=dx<0?'mine':'nearby'
+  else if(area==='jobs')ui.page=dx<0?'bookings':'requests'
   else if(area!=='post'&&!(area==='detail'&&dx>0))return settle(t)
   if(area==='post')requestTab(dx<0)
   else if(area==='detail')back()
@@ -621,6 +686,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     if(!categories.some(c=>c.id===item.category))return
     if(item.urgent){
       if(!Number.isFinite(j.expiresAt))return
+      item.postedAt=Number.isFinite(j.postedAt)?Math.min(j.postedAt!,Date.now()):undefined
       item.expiresAt=Math.min(j.expiresAt!,Date.now()+3600000)
       if(expired(item))return
     }else{
@@ -642,12 +708,12 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       return updateSession()
     }
     if(kind==='choose'&&pro&&typeof data==='string'&&selectBid(job,data)){
-      flash('Quote selected · See My jobs')
-      ui.dashboardTab='mine'
+      flash('Quote selected · See Bookings')
+      ui.page='bookings';ui.past=false
     }
     else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned)job.assigned='provider'
     else if(kind==='depart'&&!pro&&job.assigned&&!job.departed)job.departed=Date.now()
-    else if(kind==='complete'&&!pro&&job.departed)job.completed=today()
+    else if(kind==='complete'&&!pro&&job.departed){job.completed=today();job.completedAt=Date.now()}
     else if(kind==='cancel'&&pro&&clean(data)){
       job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,!!job.departed)}
     }else if(kind==='message'&&canContact(job)){

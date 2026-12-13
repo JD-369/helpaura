@@ -64,6 +64,8 @@ try{
   await fill('details','Blocked sink');await fill('address','House 2');await fill('phone','1234567890')
   await fill('expiry','1');await submit('post');await act(c,'requests')
   const urgent=side=>side.locator('.job').filter({hasText:'Blocked sink'})
+  await p.locator('#urgent-popup').filter({hasText:'Blocked sink'}).waitFor()
+  await p.locator('[data-act^="open-urgent:"]').click()
   await urgent(p).getByText('Send quote').click()
   await p.locator('[name=rate]').fill('450')
   await p.locator('#bid button[type=submit]').click()

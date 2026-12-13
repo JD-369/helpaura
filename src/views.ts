@@ -9,7 +9,7 @@ import { paired, current, db, displayDate, today, jobStatus, archived, expired, 
 export const ui = {
   page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false, localLogin:false, authMethod:'email' as Method,
   provider:'p1', origin:'home', past:false, offer:0, category:'', query:'', modal:'', target:'',
-  requests:false, bid:'', posted:'', trade:'plumber', dashboardTab:'nearby', offset:0, horizontal:0
+  requests:false, bid:'', posted:'', trade:'plumber', offset:0, horizontal:0
 }
 export const selected=()=>providers.find(p=>p.id===ui.provider)!
 export const esc=(v:string)=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
@@ -25,7 +25,8 @@ const empty=(text:string)=>`<p class="empty">${text}</p>`
 const field=(name:string,title:string,hint='',type='text',more='',required=true)=>`<label>${title}<input name="${name}" type="${type}" placeholder="${hint}" ${required?'required':''} ${more}></label>`
 const submit=(label:string,cls='')=>`<div class="error" role="alert"></div><button class="primary ${cls}" type="submit">${label}</button>`
 const tabs=[['home','House','Home'],['bookings','CalendarDays','Bookings'],['post','CirclePlus','Post'],['emergency','Siren','Emergency'],['profile','UserRound','Profile']]
-const nav=()=>`<nav aria-label="Main">${tabs.map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms','delete'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
+const workerTabs=[['home','House','Home'],['bookings','CalendarDays','Bookings'],['earnings','Receipt','Earnings'],['requests','ClipboardList','Requests'],['profile','UserRound','Profile']]
+const nav=()=>`<nav aria-label="Main">${(current().role==='provider'?workerTabs:tabs).map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms','delete'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
 const introSlides=[
   ['Every service, one app','Plumbers, electricians, drivers, cleaners and more — verified and ready near you.'],
   ['Book in a few taps','Compare ratings and prices, chat with providers, and book the right person instantly.'],
@@ -175,6 +176,16 @@ function portrait(){
   const u=current()
   return u.portrait?`<span class="avatar"><img alt="Profile photo" src="${esc(u.portrait)}"></span>`:avatar(u.name)
 }
+export const proofTypes=['Government ID','Police clearance certificate (PCC)','Work experience','Achievements']
+function workFields(){
+  const u=current()
+  return `<label>About<textarea name="about" rows="3" maxlength="600" placeholder="Your skills and experience">${esc(u.about||'')}</textarea></label>
+  <h3>Work documents</h3><small>Use sample files only. Saved on this device${paired?' for this session':''}. Uploading a file does not verify it. PDF, JPG or PNG up to 5 MB each.</small>
+  ${proofTypes.map((label,i)=>`<div class="proof stack">
+    <label class="upload">${icon('FileText',18)}<span>${label}</span>${icon('Plus',18)}<input type="file" name="proof${i}" aria-label="${label}" accept="image/jpeg,image/png,application/pdf"></label>
+    ${(u.documents||[]).filter(d=>d.kind===label).map(d=>`<label class="line"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
+    <small aria-live="polite"></small></div>`).join('')}`
+}
 function editProfile(){
   const u=current()
   return `<form id="edit"><div class="line photo-input">${portrait()}<label class="upload link">Change photo<input type="file" name="photo" accept="image/*" aria-label="Change photo"></label><small class="media-status"></small></div>
@@ -184,6 +195,7 @@ function editProfile(){
     ${field('email','Email','you@example.com','email',`maxlength="100" value="${esc(u.email??(u.contact.includes('@')?u.contact:''))}"`,false)}
     ${geoAction()}${cityInput()}
     ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
+    ${u.role==='provider'?workFields():''}
     <small>Changes to your contact details won’t change your sign-in ID.</small>${submit('Save changes','yellow')}</form>`
 }
 const mediaTag=(id?:string,photo=false)=>!id?'':photo?
@@ -199,9 +211,9 @@ function thread(j:Job){
     <div class="error" role="alert"></div></form>
     ${button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
 }
-function home(){
+function homeTop(){
   const u=current()
-  return `<div class="stack spaced"><div class="row">
+  return `<div class="row">
   ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><small>Your location</small><strong class="line">${esc(u.city)} ${icon('ChevronDown',14)}</strong></span>`,'location')}
   ${button('modal:alerts',icon('Bell')+(u.unread?'<i></i>':''),'round','Notifications, '+u.unread+' new')}</div>
   <div class="promo" role="region" aria-label="Service offers">
@@ -212,6 +224,10 @@ function home(){
     </div>
     <div class="dots">${[0,1].map(i=>button('offer:'+i,'',ui.offer===i?'on':'','Show offer '+(i+1))).join('')}</div>
   </div>
+  `
+}
+function home(){
+  return `<div class="stack spaced">${homeTop()}
   <label class="search">${icon('Search',20)}<input type="search" aria-label="Search service providers" placeholder="Search plumber, electrician, driver..." value="${esc(ui.query)}"></label>
   <section id="results">${results()}</section><section><h2>Popular categories</h2>${categoryRow()}</section></div>`
 }
@@ -230,10 +246,10 @@ function detail(){
   ${p.reviews.map(r=>`<article class="card"><div class="row"><strong>${r.author}</strong><small>${r.date}</small></div><div class="line stars">${[1,2,3,4,5].map(n=>icon('Star',14,n<=r.rating?'gold fill':'muted')).join('')}</div><p>${r.text}</p></article>`).join('')}</section></div></main>
   <footer class="row"><div><small>Per hour</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+p.name.split(' ')[0]:'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
 }
-function bookingsPage(){
-  const jobs=db.jobs.filter(j=>j.owner===db.session&&j.providerId)
+function bookingsPage(pro=false){
+  const jobs=db.jobs.filter(j=>pro?j.assigned===db.session:j.owner===db.session&&j.providerId)
   const tabs=['Current','Previous']
-  return header('My bookings')+`<div class="booking-pager" style="--page:${Number(ui.past)}">
+  return header('My bookings','',pro?button('nearby','Requests '+icon('ChevronRight',16),'line link push'):'')+(pro&&!current().online?offlineNote():'')+`<div class="booking-pager" style="--page:${Number(ui.past)}">
     <div class="segments booking-tabs" role="tablist" aria-label="Bookings">
       ${tabs.map((label,i)=>button(i?'past':'current',label,'','',
         `role="tab" id="booking-tab-${i}" aria-controls="booking-page-${i}"`)).join('')}
@@ -242,7 +258,7 @@ function bookingsPage(){
     <div class="booking-window"><div class="booking-track">
       ${tabs.map((_,i)=>`<section id="booking-page-${i}" role="tabpanel" aria-labelledby="booking-tab-${i}"
         class="booking-page inset stack" tabindex="0">
-        ${jobs.filter(j=>archived(j)===Boolean(i)).map(j=>jobCard(j,false)).join('')||empty('No bookings here yet.')}
+        ${jobs.filter(j=>archived(j)===Boolean(i)).map(j=>jobCard(j,pro)).join('')||empty('No bookings here yet.')}
       </section>`).join('')}
     </div></div>
   </div>`
@@ -271,6 +287,17 @@ function post(urgent:boolean){
 function profile(){
   const u=current()
   const links=[['favorites','Heart','Favourite workers'],['transactions','Receipt','Transactions'],['privacy','ShieldCheck','Privacy policy'],['terms','FileText','Terms & conditions']]
+  if(ui.page==='profile'&&u.role==='provider')return header('My profile')+`<div class="stack inset">
+  <div class="card stack worker-id"><div class="row">${portrait()}<div><h2>${esc(u.name)}</h2><small>${categoryName(u.trade)}</small></div>
+  ${button('modal:edit',icon('Pencil',15)+' Edit','line badge push','Edit profile')}</div>
+  <div class="stack border">${u.about?`<p>${esc(u.about)}</p>`:''}
+  <span class="line">${icon('MapPin',16)} ${esc([u.address,u.city].filter(Boolean).join(', '))}</span>
+  <span class="line">${icon('Phone',16)} ${esc(u.phone||'Add phone number')}</span>
+  <span class="line">${icon('Mail',16)} ${esc(u.email||'Add email')}</span></div></div>
+  <div class="card stack"><div class="row"><h3>Work documents</h3>${button('modal:edit','Manage','link')}</div>
+  ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
+  <div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
+  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
   ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
   <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
@@ -308,6 +335,10 @@ function quoteList(j:Job,pro:boolean){
 }
 function jobCard(j:Job,pro:boolean){
   const u=current(),owner=db.users.find(a=>a.id===j.owner)
+  if(pro&&!u.online)return `<article class="card stack job locked" aria-disabled="true" inert>
+    <div class="row"><h3>${esc(j.title)}</h3><span class="badge grey">${jobStatus(j)}</span></div>
+    <small>${categoryName(j.category)} · Go online to see details</small>
+    ${button('',!j.assigned?(canQuote(j)?'Send quote':j.providerId?'Accept booking':'Accept job'):'Job unavailable','primary wide','','disabled')}</article>`
   const direct=!!j.providerId
   const participant=pro?esc(owner?.name||j.customer||'Customer'):esc(providerName(j))
   const title=pro&&direct?'For '+esc(providerName(j)):categoryName(j.category)
@@ -323,7 +354,7 @@ function jobCard(j:Job,pro:boolean){
     else if(!j.departed)action=button('depart:'+j.id,icon('MapPin',18)+' Start journey','primary yellow wide')
     else action=button('complete:'+j.id,'Mark complete','primary wide')
   }else if(!pro&&j.providerId)action=button('provider:'+j.providerId,'Book again','link')
-  return `<article class="card stack job ${j.urgent?'urgent':''}">
+  return `<article data-job="${esc(j.id)}" class="card stack job ${j.urgent?'urgent':''}">
   <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
   <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
@@ -337,20 +368,47 @@ function jobCard(j:Job,pro:boolean){
   ${canContact(j)?contactButtons(j):''}
   <div class="row border"><strong>${!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):'Quote pending'}</strong>${action}</div></article>`
 }
+function ledger(){
+  const u=current()
+  const entries=db.jobs.filter(j=>j.assigned===u.id&&j.completed&&!j.cancelled)
+    .map(j=>({title:j.title,date:/^\d{4}-/.test(j.completed!)?j.completed!:today(new Date(j.completed!)),at:j.completedAt||0,amount:j.budget,sample:j.owner==='sample'||(j.owner==='customer'&&!j.postedAt&&!paired)}))
+    .sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at)
+  const sum=(list:typeof entries)=>Math.round(list.reduce((n,e)=>n+e.amount,0)*100)/100
+  const daily=entries.filter(e=>e.date===today())
+  return {entries,total:sum(entries),daily:sum(daily),count:daily.length}
+}
+function earnings(){
+  const {entries,total,daily,count}=ledger()
+  return header('Earnings','back')+`<div class="inset stack">
+    <section class="dark income"><small>Total earnings</small><strong>${formatPrice(total)}</strong>
+    ${stats([['Today',formatPrice(daily)],['Jobs today',String(count)],['All jobs',String(entries.length)]])}</section>
+    <h2>Recent earnings</h2>
+    ${entries.map(e=>`<article class="row card paid"><span class="pin">${icon('Check',17)}</span><div>${esc(e.title)}
+      <small>${displayDate(e.date)}${e.at?' · '+new Date(e.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):''}${e.sample?' · Sample':''}</small></div>
+      <strong>+${formatPrice(e.amount)}</strong></article>`).join('')||empty('Your first completed job will appear here.')}
+    <small>Based on completed jobs. No payments are processed in this preview.</small>
+  </div>`
+}
+function offlineNote(){
+  return button('online',icon('EyeOff',17)+' Offline · Go online to access jobs','line offline-note')
+}
 function dashboard(){
-  const u=current(), demo=u.id==='provider'
-  const done=db.jobs.filter(j=>j.assigned===u.id&&j.completed===today())
-  const nearby=ui.dashboardTab==='nearby'
-  const jobs=db.jobs.filter(j=>nearby?canAccept(j,u):j.assigned===u.id)
-    .sort((a,b)=>Number(!!a.completed)-Number(!!b.completed)||Number(b.urgent)-Number(a.urgent))
-  return `<div class="stack spaced">
-  <div class="line who">${avatar(u.name,'small')}<div><small>Service provider</small><h3>${esc(u.name)}</h3></div>${circle('logout','LogOut','Log out')}</div>
-  <section class="dark"><div class="row"><h2>You are ${u.online?'online':'offline'}</h2>${button('online','<span></span>','switch','Availability',`role="switch" aria-checked="${u.online}"`)}</div>
-  ${stats([['Today',formatPrice(done.reduce((s,j)=>s+j.budget,demo?1250:0))],['Jobs',String(done.length+(demo?3:0))],['Rating',demo?'4.8/5':'—']])}</section>
-  <div class="segments">${button('nearby','Nearby requests',nearby?'chosen':'')}${button('mine','My jobs',!nearby?'chosen':'')}</div>
-  <section class="stack"><h2>${nearby?'Nearby job requests':'My jobs'}</h2>
-  ${jobs.map(j=>jobCard(j,true)).join('')||empty(nearby?'No new requests for your service.':'Accept a request to see it here.')}</section>
-  ${button('page:delete','Delete account','danger center')}</div>`
+  const u=current(),home=ui.page==='home'
+  const {daily,count}=ledger()
+  const jobs=db.jobs.filter(j=>canAccept(j,u)).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(b.postedAt||0)-(a.postedAt||0))
+  const active=db.jobs.filter(j=>j.assigned===u.id&&!archived(j)).length
+  const toggle=button('online',`<span><strong>${u.online?'You’re online':'Go online'}</strong>
+    <small>${u.online?'Available for new jobs':'Offline · Switch on to work'}</small></span>
+    <span class="slider"><span></span></span>`,'row availability','Available for jobs',`role="switch" aria-checked="${u.online}"`)
+  return (home?'':header('Job requests','back'))+`<div class="stack ${home?'spaced':'inset'} provider-feed">
+    ${home?homeTop():''}${toggle}
+    ${home?`<section class="dark work-pay"><div class="row"><div><small>Today’s earnings</small><strong>${formatPrice(daily)}</strong></div>
+      ${button('page:earnings','View earnings '+icon('ChevronRight',15),'line')}</div>
+      <div class="border row"><span class="line">${icon('CircleCheck',16)} ${count} completed</span>
+      ${button('mine',active+' active '+(active===1?'booking':'bookings')+icon('ChevronRight',14),'line')}</div></section>`:''}
+    <div class="row"><h2>Nearby requests</h2>${home?button('nearby','See all '+icon('ChevronRight',16),'line link'):`<span class="badge">${jobs.length}</span>`}</div>
+    ${(home?jobs.slice(0,4):jobs).map(j=>jobCard(j,true)).join('')||empty('No new requests for your service.')}
+  </div>`
 }
 export function view(){
   if(ui.page==='intro')return intro()
@@ -358,7 +416,11 @@ export function view(){
   if(ui.page==='detail')return detail()
   const pro=current().role==='provider'
   const banner=paired?button('logout','Paired demo · Disconnect','connected-bar'):''
-  if(pro)return `<main>${banner}${ui.page==='delete'?profile():dashboard()}</main>`
+  if(pro){
+    const body=ui.page==='home'||ui.page==='requests'?dashboard():ui.page==='bookings'?bookingsPage(true):
+      ui.page==='earnings'?earnings():profile()
+    return `<main class="worker ${ui.page==='bookings'?'bookings':''}" data-page="${ui.page}">${banner}${body}</main>${nav()}`
+  }
   let body:string
   switch(ui.page){
     case 'home':body=home();break

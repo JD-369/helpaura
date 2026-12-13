@@ -193,3 +193,16 @@ export async function record(form:HTMLFormElement,btn:HTMLElement){
 }
 window.addEventListener('pagehide',stopRecording)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopRecording()})
+
+export async function storeProofs(files:{id:string,file:File}[]){
+  if(paired){for(const entry of files)temporary.set(entry.id,entry.file);return}
+  if(files.length)await mediaTransaction(store=>{
+    for(const entry of files)store.put(entry.file,'proof:'+entry.id)
+  })
+}
+export async function removeProofs(files:{id:string}[]){
+  if(paired){for(const entry of files)temporary.delete(entry.id);return}
+  if(files.length)await mediaTransaction(store=>{
+    for(const entry of files)store.delete('proof:'+entry.id)
+  })
+}

@@ -8,7 +8,7 @@ const key=(process.env.SUPABASE_PUBLISHABLE_KEY||'').trim()
 if((origin||key)&&(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(origin)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key))){
   throw Error('Set both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY, or leave both unset for the offline preview.')
 }
-const modules = ['data','icons','pricing','contact','location','model','otp','pair','views','motion','bookings','media','calls','app']
+const modules = ['data','icons','pricing','contact','location','model','otp','pair','views','motion','bookings','media','calls','urgent','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
   // All internal imports are single-line named imports, without aliases.

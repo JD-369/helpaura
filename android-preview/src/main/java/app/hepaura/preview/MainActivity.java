@@ -122,6 +122,18 @@ public final class MainActivity extends Activity {
             });
         }
         web = new WebView(this);
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public void alertWorker() {
+                runOnUiThread(() -> {
+                    if (!hasWindowFocus() || !PAGE.equals(web.getUrl())) return;
+                    android.os.Vibrator vibrator = getSystemService(android.os.Vibrator.class);
+                    if (vibrator != null && vibrator.hasVibrator()) {
+                        vibrator.vibrate(android.os.VibrationEffect.createWaveform(
+                            new long[]{0, 130, 80, 160}, -1));
+                    }
+                });
+            }
+        }, "HelpAuraPulse");
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         WebSettings settings = web.getSettings();
@@ -154,7 +166,13 @@ public final class MainActivity extends Activity {
                 photoCallback = callback;
                 Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 pick.addCategory(Intent.CATEGORY_OPENABLE);
-                pick.setType("image/*");
+                boolean proof = false;
+                for (String type : params.getAcceptTypes()) {
+                    if ("application/pdf".equals(type)) proof = true;
+                }
+                pick.setType(proof ? "*/*" : "image/*");
+                if (proof) pick.putExtra(Intent.EXTRA_MIME_TYPES,
+                        new String[]{"image/jpeg", "image/png", "application/pdf"});
                 try { startActivityForResult(pick, PICK_IMAGE); }
                 catch (android.content.ActivityNotFoundException e) {
                     photoCallback.onReceiveValue(null);

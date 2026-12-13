@@ -1,6 +1,16 @@
-# HelpAura 1.4
+# HelpAura 1.5
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Provider workspace in 1.5
+
+Use Skip → I provide a service → Try the provider demo. The demo starts online. New registered providers start offline. The switch on Home or Requests controls access to job details, quotes, travel, completion, chat and calls. Offline cards are grey and show only summaries. Bookings separates active and previous work. Earnings totals completed job amounts and includes sample rows for demo users.
+
+Online providers receive a ten-second foreground alert for eligible customer emergencies posted in the last 30 minutes, subject to earlier expiry. Tap it to open the request. The alert uses a soft Web Audio chime and supported device vibration. Audio can require a tap after opening the app. Use a paired session or two tabs for a live demonstration. No background push or hosted dispatch is configured.
+
+Profile → Edit accepts a photo, contact details, an introduction and sample government ID, police clearance, experience and achievement files. Attach a PDF, JPEG or PNG up to 5 MB per category per save, with 16 files total. Document files stay in IndexedDB or in temporary memory during pairing. They do not change public verification badges. Use fictional documents only. There is no protected production document service.
+
+The Android 1.5 preview installs separately as `app.helpaura.preview.v15`. Download HelpAura-1.5.apk from the workflow artifacts.
 
 ## Changes in 1.4
 
@@ -57,7 +67,7 @@ Alternatively, serve the app on localhost and open two tabs in one browser profi
 
 ## Data and limits
 
-Regular demo profiles, requests, bookings, chat history, favourites and notices are stored locally. Media is stored in IndexedDB. Clearing app storage resets the demo. Test passwords use salted PBKDF2 through Web Crypto. This is editable client-side data. There is no hosted marketplace, payment or refund processing, provider verification service, real dispatch, background ringing or push notification system. Pre-booking replies, reviews, transactions, promotions and starting earnings are examples. Never rely on this demo for emergency assistance.
+Regular demo profiles, requests, bookings, chat history, favourites and notices are stored locally. Media is stored in IndexedDB. Clearing app storage resets the demo. Test passwords use salted PBKDF2 through Web Crypto. This is editable client-side data. There is no hosted marketplace, payment or refund processing, provider verification service, real dispatch, background ringing or push notification system. Pre-booking replies, reviews, transactions, promotions and sample earnings are examples. Never rely on this demo for emergency assistance.
 
 ## Build and test
 
