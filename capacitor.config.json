@@ -1,0 +1,9 @@
+{
+  "appId": "app.hepaura.mobile",
+  "appName": "HepAura",
+  "webDir": "www",
+  "backgroundColor": "#101a30",
+  "ios": {
+    "contentInset": "never"
+  }
+}

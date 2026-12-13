@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' version '8.13.0' }
+android {
+    namespace 'app.hepaura.preview'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.hepaura.preview'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    sourceSets.main.assets.srcDirs = ['../www']
+}
