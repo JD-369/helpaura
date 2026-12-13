@@ -3,7 +3,8 @@ android {
     namespace 'app.hepaura.preview'
     compileSdk 35
     defaultConfig {
-        applicationId 'app.hepaura.preview'
+        // A fresh CI signing key cannot replace a locally signed preview.
+        applicationId = project.hasProperty('parallelInstall') ? 'app.helpaura.preview.v12' : 'app.hepaura.preview'
         minSdk 26
         targetSdk 35
         versionCode 3

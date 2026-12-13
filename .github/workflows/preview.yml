@@ -1,7 +1,7 @@
 name: HelpAura preview
 on:
   push:
-    branches: [main, helpaura-1.2-checks]
+    branches: [main]
     paths: ['src/**', 'tests/**', 'android-preview/**', 'build.mjs', 'package.json', '.github/workflows/preview.yml']
   workflow_dispatch:
 
@@ -28,17 +28,19 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-disabled: true
-      - run: gradle --no-daemon -p android-preview assembleDebug
+      - run: gradle --no-daemon -p android-preview -PparallelInstall assembleDebug
       - name: Prepare preview
         run: |
           mkdir preview
           cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.2.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.2.apk
+          unzip -p preview/HelpAura-1.2.apk assets/index.html | cmp - www/index.html
           cp www/index.html preview/HelpAura-1.2.html
       - uses: actions/upload-artifact@v4
         with:
           name: HelpAura-preview
           path: preview/
-          retention-days: 14
+          retention-days: 30
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 12

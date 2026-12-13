@@ -9,7 +9,7 @@ HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs i
 - Tap **Use current location** for a one-time location request. The Android preview uses Android Geocoder. Other builds send coordinates to [Photon](https://photon.komoot.io/) for an approximate address based on [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Check the result before submitting. Manual entry works without location permission. Use a dedicated geocoding service for production volume.
 - Tap the name or photo on **Profile** to edit details. Account deletion requires a reason and typing `delete`. The demo does not retain deletion feedback.
 - Profile and job text chats check for phone numbers, including digit words, country codes, common keyboard substitutions and fragments across messages. This client-side heuristic may miss disguises or reject harmless text. It does not analyse voice, photos or live calls.
-- The Android preview keeps the previous application ID and storage keys for compatibility. An APK signed by a different key will not update an existing installation in place.
+- The GitHub Actions APK installs separately as `app.helpaura.preview.v12`. It starts with empty storage and leaves the v1.1 installation untouched. Local builds keep the original app ID and storage keys for upgrades with the original signing key.
 
 ## Try a booking
 
@@ -76,6 +76,8 @@ npm run ios
 The platform scripts rebuild the shared bundle, sync it, add the microphone and related permissions with permissions.mjs, then open the IDE. Replace the example identifier app.hepaura.mobile with your own identifier before distribution. Generated platform folders, signing credentials and dependencies are excluded from this source package.
 
 ## Android preview APK
+
+**GitHub builds** — Open the latest successful HelpAura preview run in Actions and download the HelpAura-preview artifact. Extract the ZIP to find the Android test APK and standalone HTML. A fresh debug certificate is generated on each runner. To retain local data across builds, sign with a consistent key outside this repository.
 
 The independent test app in `android-preview` embeds the same HTML with package ID `app.hepaura.preview`. It targets API 35, requires API 26 or later and needs an up-to-date Android System WebView. Network permission enables WebRTC peers. The host blocks external page navigation, grants audio capture only for the embedded page with Android permission and uses the system image picker.
 
