@@ -78,6 +78,27 @@ public final class MainActivity extends Activity {
         String path = uri.getPath();
         return "/auth/v1/token".equals(path) || "/auth/v1/otp".equals(path) || "/auth/v1/verify".equals(path) || "/auth/v1/logout".equals(path);
     }
+    // The web app supplies only the S256 challenge. No arbitrary URL can be launched.
+    private final class GoogleSignIn {
+        @android.webkit.JavascriptInterface public void open(String challenge) {
+            if (challenge == null || !challenge.matches("[a-zA-Z0-9_-]{43}")) return;
+            runOnUiThread(() -> {
+                if (isDestroyed() || authOrigin.isEmpty() || !PAGE.equals(web.getUrl())) return;
+                Uri url = Uri.parse(authOrigin + "/auth/v1/authorize").buildUpon()
+                    .appendQueryParameter("provider", "google")
+                    .appendQueryParameter("redirect_to", "in.helpaura.mobile://auth/signin")
+                    .appendQueryParameter("prompt", "select_account")
+                    .appendQueryParameter("code_challenge", challenge)
+                    .appendQueryParameter("code_challenge_method", "s256").build();
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (android.content.ActivityNotFoundException unavailable) {
+                    android.widget.Toast.makeText(MainActivity.this, "Install a browser to continue with Google.",
+                        android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+    }
     private boolean pageReady;
     private String pendingLink;
 
@@ -86,9 +107,9 @@ public final class MainActivity extends Activity {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || authOrigin.isEmpty()) return;
         Uri uri = intent.getData();
         if (uri == null || !"in.helpaura.mobile".equals(uri.getScheme())
-            || !"auth".equals(uri.getEncodedAuthority()) || !"/callback".equals(uri.getEncodedPath())) return;
+            || !"auth".equals(uri.getEncodedAuthority()) || !"/signin".equals(uri.getEncodedPath())) return;
         String code = uri.getQueryParameter("code");
-        pendingLink = "in.helpaura.mobile://auth/callback";
+        pendingLink = "in.helpaura.mobile://auth/signin";
         if (code != null && code.matches("[a-zA-Z0-9_-]{16,256}")) pendingLink += "?code=" + code;
         deliverLink();
     }
@@ -292,6 +313,7 @@ public final class MainActivity extends Activity {
             }
         });
         web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
+        if (!authOrigin.isEmpty()) web.addJavascriptInterface(new GoogleSignIn(), "HelpAuraGoogle");
         if (state == null) readLink(getIntent());
         web.loadUrl(PAGE);
     }

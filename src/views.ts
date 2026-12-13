@@ -70,11 +70,20 @@ function login(){
         ${button('edit-contact','Change email','line link center')}
       </form></main>`
     return `<main class="login email-login">${head}
-      <h1>Sign in with email</h1>
-      <p>We’ll email you a one-time link. Open it on this phone to continue.</p>
+      <h1>Sign in to HelpAura</h1>
+      <p>Choose your Google account to continue.</p>
+      <button type="button" class="primary google-signin" data-act="google">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 18 18">
+          <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.717v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.615Z"/>
+          <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.957-2.18l-2.91-2.258c-.805.54-1.836.859-3.047.859-2.344 0-4.328-1.583-5.036-3.71H.957v2.332A9 9 0 0 0 9 18Z"/>
+          <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.957H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.043l3.007-2.333Z"/>
+          <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.465.89 11.43 0 9 0A9 9 0 0 0 .957 4.957L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58Z"/>
+        </svg>Continue with Google
+      </button>
+      <div class="signin-divider">or use an email link</div>
       <form id="request-code">
         ${field('identifier','Email address','you@example.com','email','autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254"')}
-        <small class="line muted">${icon('Mail',17)} Supabase team emails only during testing</small>
+        <small class="line muted">${icon('Mail',17)} Email links are for Supabase team members only.</small>
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div></main>`

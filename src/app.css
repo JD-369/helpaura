@@ -402,3 +402,9 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 .email-login form small{font-size:13px;line-height:1.45}
 .email-login form small svg{flex:none}
 .email-login .primary:disabled{opacity:.66}
+
+.google-signin{width:100%;background:#fff;color:#1f1f1f;border:1px solid #747775;font:500 16px Roboto,Arial,sans-serif;gap:12px;margin:24px 0 0;padding:12px;border-radius:26px}
+.google-signin:active{background:#f2f5fc}
+.signin-divider{display:flex;align-items:center;gap:12px;font-size:13px;color:var(--muted);margin:22px 0 18px}
+.signin-divider:before,.signin-divider:after{content:"";flex:1;height:1px;background:var(--line)}
+.email-login form .line.muted{align-items:flex-start}

@@ -1,6 +1,6 @@
 import { inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced } from './motion.ts'
-import { openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
+import { startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountBookings } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
@@ -166,6 +166,17 @@ function handle(action:string,el:HTMLElement){
   if(inCloud()&&['online','depart','accept','complete'].includes(cmd))return runWorkerAction(cmd,value,el)
   switch(cmd){
     case 'step':return changeStep(Number(value))
+    case 'google':{
+      if(!emailLinks||current()||paired||ui.page!=='login'||root.querySelector('form[data-pending]'))return
+      const error=root.querySelector<HTMLElement>('.login .error')
+      if(error)error.textContent=''
+      const googleButton=el as HTMLButtonElement
+      googleButton.disabled=true
+      void startGoogle(ui.role).catch(e=>{
+        if(error)error.textContent=e instanceof Error?e.message:'Could not open Google. Try again.'
+      }).finally(()=>{googleButton.disabled=false})
+      return
+    }
     case 'method':
       if(value==='email'||value==='phone'){resetCode();ui.authMethod=value}
       break

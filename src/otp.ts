@@ -5,9 +5,9 @@ const project=document.querySelector<HTMLMetaElement>('meta[name="otp-origin"]')
 const publicKey=document.querySelector<HTMLMetaElement>('meta[name="otp-key"]')?.content||''
 export const otpEnabled=!!project&&!!publicKey
 export const emailLinks=otpEnabled&&document.querySelector<HTMLMetaElement>('meta[name="email-links"]')?.content==='team'
-const redirectURL='in.helpaura.mobile://auth/callback'
+const redirectURL='in.helpaura.mobile://auth/signin'
 const pendingKey='helpaura.login.'+project
-type LinkRequest={role:Role,contact:string,verifier:string,until:number}
+type LinkRequest={google?:boolean,role:Role,contact:string,verifier:string,until:number}
 function base64url(bytes:Uint8Array){
   return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
 }
@@ -54,9 +54,9 @@ async function authRequest(path:string,body:object,bearer=''){
   try{
     const res=await fetch(project+'/auth/v1/'+path,{method:'POST',body:JSON.stringify(body),
       headers,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:controller.signal})
-    if(res.status===429)throw Error('Too many attempts. Please wait before trying again.')
+    if(res.status===429)throw Error(path.startsWith('otp')&&emailLinks?'Email limit reached. Continue with Google or try again later.':'Too many attempts. Please wait before trying again.')
     if(!res.ok&&emailLinks){
-      if(path.startsWith('token'))throw Error('This link is invalid or expired. Request a new email on this phone.')
+      if(path.startsWith('token'))throw Error('Sign-in expired or was already used. Please sign in again.')
       throw Error('Email could not be sent. Use a Supabase team email or try again later.')
     }
     if(!res.ok)throw Error(path==='verify'?'The code is invalid or expired. Try again.':'Could not send the code. Check your details or try later.')
@@ -65,6 +65,31 @@ async function authRequest(path:string,body:object,bearer=''){
     if(e instanceof TypeError||(e instanceof Error&&e.name==='AbortError'))throw Error('Connection failed. Check your internet and try again.')
     throw e
   }finally{clearTimeout(timeout)}
+}
+type MobileAuth = Window & {
+  HelpAuraGoogle?:{open:(challenge:string)=>void}
+  Capacitor?:{Plugins?:{Browser?:{open:(options:{url:string})=>Promise<void>,close:()=>Promise<void>}}}
+}
+export async function startGoogle(role:Role){
+  if(!emailLinks||exchanging||token)return
+  resetCode()
+  const attempt=generation
+  const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)))
+  const digest=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))
+  if(attempt!==generation)return
+  const host=window as MobileAuth
+  try{
+    localStorage.setItem(pendingKey,JSON.stringify({role,contact:'',google:true,verifier,until:Date.now()+600000}))
+    if(host.HelpAuraGoogle)return host.HelpAuraGoogle.open(digest)
+    const browser=host.Capacitor?.Plugins?.Browser
+    if(!browser)throw Error('Open the installed HelpAura app to use Google sign-in.')
+    const params=new URLSearchParams({provider:'google',prompt:'select_account',redirect_to:redirectURL,
+      code_challenge:digest,code_challenge_method:'s256'})
+    await browser.open({url:project+'/auth/v1/authorize?'+params})
+  }catch(e){
+    if(attempt===generation)resetCode()
+    throw e
+  }
 }
 export async function requestCode(method:Method,input:string,role:Role){
   const contact=destination(method,input)
@@ -113,15 +138,25 @@ export async function openEmailLink(url:string,expire:()=>void){
   if(!emailLinks||exchanging||token)return
   const link=new URL(url)
   if(link.origin!=='null'||link.protocol!=='in.helpaura.mobile:'||link.host!=='auth'||
-    link.username||link.password||link.pathname!=='/callback')return
+    link.username||link.password||link.pathname!=='/signin')return
   const flow=loadLink(),code=link.searchParams.get('code')
-  if(!flow)throw Error('Request a fresh link on this phone first.')
-  if(!code||!/^[A-Za-z0-9_-]{16,256}$/.test(code))throw Error('Link expired or invalid. Request a new email.')
+  if(!flow)throw Error('Start sign-in again on this phone.')
+  if(flow.google)void (window as MobileAuth).Capacitor?.Plugins?.Browser?.close().catch(()=>{})
+  if(!code||!/^[A-Za-z0-9_-]{16,256}$/.test(code))throw Error(flow.google?'Google sign-in was cancelled or expired. Try again.':'Link expired or invalid. Request a new email.')
   const attempt=++generation
   exchanging=true
   try{
     const result=await authRequest('token?grant_type=pkce',{auth_code:code,code_verifier:flow.verifier})
     if(attempt!==generation||loadLink()?.verifier!==flow.verifier)return
+    if(flow.google){
+      const user=result?.user
+      if(!user?.email_confirmed_at||typeof user.email!=='string'||
+        !Array.isArray(user.identities)||!user.identities.some((id:{provider:string})=>id.provider==='google')){
+        resetCode()
+        throw Error('Google could not verify this account. Choose another account.')
+      }
+      return finishLogin(result,{method:'email',role:flow.role,contact:destination('email',user.email)},expire)
+    }
     return finishLogin(result,{method:'email',role:flow.role,contact:flow.contact},expire)
   }finally{exchanging=false}
 }
