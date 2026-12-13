@@ -26,9 +26,19 @@ try{
   const single=await pageFor('customer')
   await tap(single,'solo')
   await post(single)
+  await single.evaluate(()=>{
+    const stop=OscillatorNode.prototype.stop
+    window.silenced=0
+    OscillatorNode.prototype.stop=function(at){
+      if(at===undefined)window.silenced++
+      return stop.call(this,at)
+    }
+  })
   await single.getByText('Open worker screen').click()
   await single.locator('#urgent-popup').filter({hasText:'Burst pipe under the sink'}).waitFor()
   await single.locator('[data-act^="open-urgent:"]').click()
+  assert.equal(await single.locator('#urgent-popup').count(),0)
+  assert.ok(await single.evaluate(()=>window.silenced>0))
   await single.getByText('Send quote').click()
   await single.locator('[name=rate]').fill('599')
   await single.locator('#bid button[type=submit]').click()

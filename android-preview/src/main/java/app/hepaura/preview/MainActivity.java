@@ -227,8 +227,14 @@ public final class MainActivity extends Activity {
                     android.os.Vibrator vibrator = getSystemService(android.os.Vibrator.class);
                     if (vibrator != null && vibrator.hasVibrator()) {
                         vibrator.vibrate(android.os.VibrationEffect.createWaveform(
-                            new long[]{0, 130, 80, 160}, -1));
+                            new long[]{0, 220, 100, 220, 100, 320}, -1));
                     }
+                });
+            }
+            @android.webkit.JavascriptInterface public void stopAlert() {
+                runOnUiThread(() -> {
+                    android.os.Vibrator vibrator = getSystemService(android.os.Vibrator.class);
+                    if (vibrator != null) vibrator.cancel();
                 });
             }
         }, "HelpAuraPulse");

@@ -28,7 +28,23 @@ const field=(name:string,title:string,hint='',type='text',more='',required=true)
 const submit=(label:string,cls='')=>`<div class="error" role="alert"></div><button class="primary ${cls}" type="submit">${label}</button>`
 const tabs=[['home','House','Home'],['bookings','CalendarDays','Bookings'],['post','CirclePlus','Post'],['emergency','Siren','Emergency'],['profile','UserRound','Profile']]
 const workerTabs=[['home','House','Home'],['bookings','CalendarDays','Bookings'],['earnings','Receipt','Earnings'],['requests','ClipboardList','Requests'],['profile','UserRound','Profile']]
-const nav=()=>`<nav aria-label="Main">${(current().role==='provider'?workerTabs:tabs).map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms','delete'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
+function openEmergencyQuotes(){
+  return db.jobs.reduce((sum,j)=>sum+(j.urgent&&j.owner===db.session&&canQuote(j)?j.quotes?.length||0:0),0)
+}
+function quoteCount(){
+  const n=openEmergencyQuotes()
+  return `<i data-quote-count ${n?'':'hidden'} aria-label="${n} open quotes">${n}</i>`
+}
+// Update badges without replacing a form, its recording or the active input.
+export function refreshQuoteCounts(){
+  const n=openEmergencyQuotes()
+  for(const el of document.querySelectorAll<HTMLElement>('[data-quote-count]')){
+    el.hidden=!n
+    el.textContent=String(n)
+    el.setAttribute('aria-label',n+' open quotes')
+  }
+}
+const nav=()=>`<nav aria-label="Main">${(current().role==='provider'?workerTabs:tabs).map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}${id==='emergency'?quoteCount():''}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms','delete'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
 const introSlides=[
   ['Every service, one app','Plumbers, electricians, drivers, cleaners and more — verified and ready near you.'],
   ['Book in a few taps','Compare ratings and prices, chat with providers, and book the right person instantly.'],
@@ -89,7 +105,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.12</p></main>`
+      <p class="note">HelpAura 1.13</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -142,7 +158,7 @@ export function results(){
 }
 
 export const rateFor=(id:string)=>providers.find(p=>p.category===id)?.price||350
-const categoryName=(id:string)=>categories.find(c=>c.id===id)?.label||'Service'
+export const categoryName=(id:string)=>categories.find(c=>c.id===id)?.label||'Service'
 const categoryIcon=(c:typeof categories[number])=>icon(c.icon[0].toUpperCase()+c.icon.slice(1),21)
 export function categoryRow(form=false){
   const selectedId=form?ui.trade:ui.category
@@ -317,7 +333,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.12</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.13</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -329,24 +345,35 @@ function testBar(){
   </div>`
 }
 function post(urgent:boolean){
-  const title=urgent?header('Emergency service'):header('Job requests')+`<div class="segments post-tabs">
-    ${button('new-request','New request',ui.requests?'':'chosen')}
-    ${button('requests','My requests',ui.requests?'chosen':'')}</div>`
-  if(!urgent&&ui.requests){
-    const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!expired(j))
+  const title=header(urgent?'Emergency service':'Job requests')+`<div class="segments post-tabs ${urgent?'urgent-tabs':''}">
+    ${button('new-request',urgent?'Post emergency':'New request',ui.requests?'':'chosen','','aria-pressed="'+!ui.requests+'"')}
+    ${button('requests',urgent?'My emergencies'+quoteCount():'My requests',ui.requests?'chosen':'','','aria-pressed="'+ui.requests+'"')}</div>`
+  if(ui.requests){
+    const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!!j.urgent===urgent&&!expired(j))
+    if(urgent)jobs.sort((a,b)=>Number(archived(a))-Number(archived(b))||(b.postedAt||0)-(a.postedAt||0))
     return title+`<div class="stack inset request-list">${jobs.map(j=>jobCard(j,false)).join('')||
-      empty('Your job requests and provider quotes will appear here.')+button('new-request','Post a request','primary yellow')}</div>`
+      empty(urgent?'Your emergency posts and worker quotes will appear here.':'Your job requests and provider quotes will appear here.')+
+      button('new-request',urgent?'Post an emergency':'Post a request',urgent?'primary red':'primary yellow')}</div>`
   }
-  if(ui.posted&&db.jobs.some(j=>j.id===ui.posted)) return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
-  ${receipt(db.jobs.find(j=>j.id===ui.posted)!)}
-  ${solo?button('swap','Open worker screen','primary yellow wide'):''}
-  <p>${sharedWork?'Shared with pilot providers. Check My requests for quotes.':paired?(urgent?(solo?'Your test stays on this phone.':'Keep both screens active during the test.'):'Shared with your test worker.'):'Saved to the local provider dashboard. No external provider has been contacted.'}</p>${button('requests','View my requests','primary wide')}${button('again','Post another','link')}</div>`
+  const posted=db.jobs.find(j=>j.id===ui.posted)
+  if(posted){
+    const count=canQuote(posted)?posted.quotes?.length||0:0
+    const help=sharedWork?(urgent?'Check My emergencies for worker quotes.':'Shared with pilot providers. Check My requests for quotes.'):
+      paired?(urgent?(solo?'Your test stays on this phone.':'Keep both screens active during the test.'):'Shared with your test worker.'):
+      'Saved to the local provider dashboard. No external provider has been contacted.'
+    return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
+      ${receipt(posted)}
+      ${solo?button('swap','Open worker screen','primary yellow wide'):''}
+      <p role="status">${urgent&&count?(count===1?'1 worker sent a quote.':count+' workers sent quotes.'):help}</p>
+      ${button('requests',urgent&&canQuote(posted)?'Open quotes'+(count?' ('+count+')':''):urgent?'View emergency':'View my requests','primary wide')}
+      ${button('again','Post another','link')}</div>`
+  }
   return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${sharedWork?'Online pilot workers can receive this alert while the app is open.':paired?(solo?'This test stays on this phone.':'Shared with your paired provider only.'):'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
   ${urgent&&(paired||sharedWork)?button('sample-issue','Fill sample emergency','mediaBtn center wide'):''}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
   ${descriptionFields(urgent)}
-  ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Chosen jobs stay in My requests.</small></section>`:scheduleFields()}
+  ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Accepted jobs stay in My emergencies.</small></section>`:scheduleFields()}
   ${addressField(urgent)}
   ${urgent&&!inCloud()?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
   ${cancelInfo}${submit(urgent?icon('Siren')+' Send emergency request':'Post job',urgent?'red':'')}</form>`
@@ -396,8 +423,9 @@ function profile(){
 function quoteList(j:Job,pro:boolean){
   if(j.providerId||j.owner==='sample')return ''
   const list=(j.quotes||[]).filter(b=>!pro||b.provider===db.session&&!b.sample)
+  if(!pro&&j.urgent&&canQuote(j)&&!list.length)return '<div class="bids"><small>Waiting for worker quotes. New quotes will appear here automatically.</small></div>'
   if(!list.length)return canQuote(j)&&!pro?'<small>Waiting for provider quotes</small>':''
-  return `<section class="bids"><h3>${pro?'Your quote':'Provider quotes ('+list.length+')'}</h3>
+  return `<section class="bids"><h3>${pro?'Your quote':(j.urgent&&canQuote(j)?'Open quotes':'Provider quotes')+' ('+list.length+')'}</h3>
     ${list.map(b=>`<div class="bid">
       <div class="row"><strong>${esc(b.name)}</strong><strong>${formatPrice(b.total)}</strong></div>
       <small>${b.sample?'Demo quote · ':''}${j.schedule?formatPrice(b.rate)+'/hr · '+durationText(j.schedule.minutes):'Flat amount'}</small>
@@ -430,6 +458,7 @@ function jobCard(j:Job,pro:boolean){
   <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
   <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
+  ${!pro&&j.urgent?quoteList(j,false):''}
   ${pro?'':receipt(j)}
   ${j.details&&j.title!==j.details?`<p>${esc(j.details)}</p>`:''}
   ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
@@ -437,9 +466,9 @@ function jobCard(j:Job,pro:boolean){
   ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${formatPrice(s.rate)}/hr</span>`:''}
   Address <span>${esc(j.address)}</span></div>
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
-  ${quoteList(j,pro)}
+  ${pro||!j.urgent?quoteList(j,pro):''}
   ${canContact(j)?contactButtons(j):''}
-  <div class="row border"><strong>${!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):'Quote pending'}</strong>${action}</div></article>`
+  <div class="row border"><strong>${!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):j.cancelled?'Cancelled':j.quotes?.length?(pro?'Quote sent':'Awaiting selection'):'Quote pending'}</strong>${action}</div></article>`
 }
 function ledger(){
   const u=current()

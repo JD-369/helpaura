@@ -12,7 +12,7 @@ import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
-import { deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
+import { refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
 
 import { quote, durationText, expiration, refundFor } from './pricing.ts'
 import { previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
@@ -22,15 +22,17 @@ const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const toast=document.querySelector<HTMLElement>('#toast')!
 let hideToast=0
 let postDraft:HTMLFormElement|undefined
+let draftPage=''
+let pendingRequestRefresh=false
 let bookingPager:ReturnType<typeof mountBookings>
 let offers:ReturnType<typeof mountOffers>
-function requestTab(show:boolean){
-  if(ui.page==='post'&&show===ui.requests&&!ui.posted)return
+function requestTab(show:boolean,page=ui.page==='emergency'?'emergency':'post'){
+  if(ui.page===page&&show===ui.requests&&!ui.posted)return
   const form=root.querySelector<HTMLFormElement>('#post')
   if(form&&(mediaPending(form)||form.dataset.pending))return flash('Finish recording or preparing the photo first.')
-  if(ui.page==='post'&&form&&show)postDraft=form
+  if(ui.page===page&&form&&show){postDraft=form;draftPage=page}
   ui.requests=show
-  ui.page='post'
+  ui.page=page
   ui.posted=''
   render()
 }
@@ -45,8 +47,10 @@ function closeSheet(){
   ui.modal=''
   sheet.innerHTML=''
   refreshMedia()
+  if(pendingRequestRefresh){pendingRequestRefresh=false;queueMicrotask(updateSession)}
 }
 function render(preserve=false,message=''){
+  pendingRequestRefresh=false
   const positions=preserve?bookingPager?.positions():undefined
   const scroll=preserve?root.querySelector('main')?.scrollTop:0
   const horizontal=preserve?root.querySelector('.rail')?.scrollLeft:0
@@ -72,8 +76,8 @@ function render(preserve=false,message=''){
   bookingPager=mountBookings(root,positions)
   offers=mountOffers(root)
   refreshCodeTimer()
-  if(ui.page!=='post')postDraft=undefined
-  if(ui.page==='post'&&!ui.requests&&postDraft){
+  if(ui.page!==draftPage)postDraft=undefined
+  if(!ui.requests&&postDraft){
     root.querySelector('#post')?.replaceWith(postDraft)
     for(const kind of ['voice','photo'] as const)if(draft(postDraft)[kind])previewDraft(postDraft,kind)
     postDraft=undefined
@@ -215,7 +219,10 @@ function handle(action:string,el:HTMLElement){
       if(next==='provider')enableChime()
       postDraft=undefined
       start(db.users.find(user=>user.role===next)!)
-      if(next==='customer'&&db.jobs.some(j=>!j.providerId))requestTab(true)
+      if(next==='customer'){
+        const latest=db.jobs.find(j=>!j.providerId&&!expired(j))
+        if(latest)requestTab(true,latest.urgent?'emergency':'post')
+      }
       return
     }
     case 'logout':return modal('logout')
@@ -713,7 +720,10 @@ function updateClock(){
 }
 function checkExpiry(){
   checkUrgent()
-  if(pruneExpired()&&(root.querySelector('[data-expiry]')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted)))render(true,'Emergency post expired')
+  if(pruneExpired()){
+    refreshQuoteCounts()
+    if(root.querySelector('[data-expiry]')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted))render(true,'Emergency post expired')
+  }
   updateClock()
 }
 window.setInterval(()=>{checkExpiry();if(challenge)refreshCodeTimer()},1000)
@@ -800,6 +810,10 @@ function updateSession(){
     if(!['intro','login'].includes(ui.page))start()
     return
   }
+  if(current().role==='customer'){
+    refreshQuoteCounts()
+    if(ui.modal&&(ui.requests||ui.posted))pendingRequestRefresh=true
+  }
   if(ui.modal==='thread'){
     if(!canContact(getJob()))return render(true,'Chat closed')
     const messages=sheet.querySelector('.messages')!
@@ -813,7 +827,7 @@ function updateSession(){
   if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread'].includes(ui.modal))return render(true)
   if(ui.modal||root.querySelector('form'))return
   if(sharedWork&&ui.page==='detail'&&!selected())ui.page='home'
-  if(ui.page==='bookings'||ui.page==='detail'||ui.requests||current().role==='provider'||
+  if(ui.page==='bookings'||ui.page==='detail'||ui.requests||ui.posted||current().role==='provider'||
      sharedWork&&['home','favorites','emergency'].includes(ui.page))render(true)
 }
 type Drag={x:number,y:number,start:number,area:string,panel:HTMLElement,offset:number}
@@ -828,9 +842,9 @@ document.addEventListener('touchstart',e=>{
   touch=undefined
   if(e.touches.length!==1)return
   const target=e.target as Element,t=e.touches[0]
-  if(target.closest('input,textarea,select,audio,.rail,.promo,#call,.upload,nav'))return
+  if(target.closest('input,textarea,select,audio,.rail,.promo,#call,#urgent-popup,.upload,nav'))return
   const area=sheet.open?(target.closest('.sheet-head')?'sheet':''):
-    ui.page==='intro'?'intro':ui.page==='post'?'post':
+    ui.page==='intro'?'intro':['post','emergency'].includes(ui.page)?'post':
     current()?.role==='provider'&&ui.page==='home'?'jobs':ui.page==='detail'?'detail':''
   const panel=sheet.open?sheet:root.querySelector<HTMLElement>('main')!
   if(area)touch={x:t.clientX,y:t.clientY,start:e.timeStamp,area,panel,offset:0}

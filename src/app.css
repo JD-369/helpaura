@@ -275,6 +275,15 @@ dialog{overscroll-behavior:contain;max-height:min(90dvh,740px)}
 .geo+label{margin-top:-6px}
 .quick-title{margin-top:24px}
 .post-tabs{margin:0 var(--pad) 14px}
+[data-quote-count]:not([hidden]){display:inline-grid;place-items:center;background:#bf1b2c;color:#fff;font-weight:600;line-height:1.1;font-size:11px;font-style:normal;min-width:19px;height:19px;border-radius:12px;padding:0 4px;vertical-align:middle}
+nav .danger span{position:relative}
+nav [data-quote-count]{position:absolute;right:-2px;top:-5px;box-shadow:0 0 0 2px white}
+.urgent-tabs button{min-height:44px;font-size:clamp(12px,3.45vw,14px)}
+.urgent-tabs button.chosen:first-child{background:#bc2130}
+.urgent-tabs [data-quote-count]{margin-left:5px}
+.urgent-tabs .chosen [data-quote-count]{background:white;color:#b41c2c}
+.urgent .bids .bid{background:#f4f6fa}
+.urgent .bids .row strong:last-child{font-size:17px}
 .bids{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px}
 .bid{display:grid;gap:5px;border-radius:17px;padding:12px;background:var(--light)}
 .bid .badge{justify-self:start}
@@ -353,13 +362,30 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 .proof .upload svg:last-of-type{margin-left:auto}
 .proof input[type=checkbox]{min-height:18px;width:18px;flex:none;accent-color:var(--navy)}
 .proof small:empty{display:none}
-#urgent-popup{position:absolute;z-index:12;top:calc(var(--top) + 12px);left:12px;right:12px;background:#fff;color:var(--navy);box-shadow:0 12px 40px #14223838;border:1px solid #ffd3d6;border-radius:24px;padding:12px 16px 16px;overflow:hidden}
-#urgent-popup strong{color:#c52a35;gap:8px;font-size:16px}
-#urgent-popup .round{width:34px;height:34px;background:#fff1f1;color:#a8232a;border:0}
-#urgent-popup .wide{padding-top:5px;text-align:left}
-#urgent-popup b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:18px}
-#urgent-popup small{margin-top:4px}
-#urgent-popup:after{content:"";position:absolute;inset:auto 0 0;height:4px;background:var(--red);transform-origin:left}
+#urgent-popup{position:absolute;z-index:12;top:calc(var(--top) + 10px);left:10px;right:10px;height:50%;display:flex;flex-direction:column;background:linear-gradient(#fff1f2,#fff 65%);color:var(--navy);box-shadow:0 15px 48px #11192d47;border:1px solid #ffb9be;border-radius:26px;padding:12px 16px 18px;overflow:hidden}
+.urgent-head{color:#b41c2c;gap:6px}
+.urgent-head strong{flex:1;gap:7px;font-size:clamp(14px,4.3vw,17px);letter-spacing:-.02em}
+.urgent-seconds{font-variant-numeric:tabular-nums;font-weight:600;font-size:13px}
+.urgent-head .round{width:40px;height:40px;background:#fff;color:var(--navy);border-color:#ffd3d6}
+.urgent-open{flex:1;display:flex;flex-direction:column;align-items:center;min-height:0;text-align:center;gap:12px}
+.urgent-body{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;min-height:0;gap:7px;width:100%}
+.urgent-symbol{display:grid;place-items:center;border-radius:50%;width:clamp(54px,9dvh,80px);aspect-ratio:1;background:var(--red);color:white;box-shadow:0 0 0 8px #ffe3e5,0 0 0 16px #fff0f1;margin:12px 0 16px;flex-shrink:0}
+.urgent-body small{font-size:14px;color:#ad2331;font-weight:600}
+.urgent-body b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;font-size:clamp(19px,5.7vw,24px);line-height:1.22;letter-spacing:-.025em}
+.urgent-open .primary{flex:none}
+@media(max-height:670px){
+  .urgent-body b{-webkit-line-clamp:2;font-size:19px}
+  .urgent-symbol{width:46px;margin:7px 0 9px;box-shadow:0 0 0 6px #ffe3e5}
+  .urgent-symbol svg{width:26px}
+}
+@media(max-height:540px){
+  .urgent-symbol{display:none}
+  #urgent-popup{padding:5px 12px 11px}
+  .urgent-open,.urgent-body{gap:3px}
+  .urgent-open .primary{min-height:38px;padding:7px 12px}
+  .urgent-body b{-webkit-line-clamp:1;font-size:16px}
+}
+#urgent-popup:after{pointer-events:none;content:"";position:absolute;inset:auto 0 0;height:4px;background:var(--red);transform-origin:left}
 @keyframes emergency-in{from{transform:translate3d(0,-115%,0)}to{transform:none}}
 @keyframes emergency-time{to{transform:scaleX(0)}}
 @media(prefers-reduced-motion:no-preference){

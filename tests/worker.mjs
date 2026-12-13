@@ -53,13 +53,26 @@ try{
     data.jobs.unshift({...job,id:'old',title:'Old emergency',postedAt:Date.now()-1900000},{...job,id:'fresh',title:'Fresh emergency'})
     localStorage.setItem('hepaura.v1',JSON.stringify(data))
   })
+  await p.addInitScript(()=>{
+    window.tones=[]
+    const start=OscillatorNode.prototype.start
+    OscillatorNode.prototype.start=function(at){
+      window.tones.push({pitch:this.frequency.value,at})
+      return start.call(this,at)
+    }
+  })
   await p.reload()
   assert.equal(await p.locator('#urgent-popup').count(),0)
   await act('online')
   const popup=p.locator('#urgent-popup')
   await popup.waitFor()
   assert.match(await popup.innerText(),/Fresh emergency/)
-  await p.waitForTimeout(9100)
+  const ratio=(await popup.boundingBox()).height/(await p.locator('#phone').boundingBox()).height
+  assert.ok(Math.abs(ratio-.5)<.01)
+  const tones=await p.evaluate(()=>window.tones)
+  assert.equal(new Set(tones.map(t=>t.pitch)).size,2)
+  assert.ok(tones.at(-1).at-tones[0].at>=8)
+  await p.waitForTimeout(9000)
   assert.ok(await popup.isVisible())
   await popup.waitFor({state:'detached',timeout:2500})
   await p.reload();await p.waitForTimeout(1200)
