@@ -1,5 +1,5 @@
 import { bookings, notifications, locations, providers, type Booking } from './data.ts'
-import { refundFor, type Schedule, type Cancellation } from './pricing.ts'
+import { rateTotal, type RateUnit, refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
 export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
 export type Job = {
@@ -11,7 +11,7 @@ export type Job = {
   photo?:string, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
 }
 export type Account = {
-  registered?:boolean,trades?:string[],days?:string[],from?:string,to?:string,rate?:number,idType?:string,
+  registered?:boolean,trades?:string[],days?:string[],from?:string,to?:string,rate?:number,rateUnit?:RateUnit,sharePortrait?:boolean,idType?:string,
   about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
   temporarySession?:boolean, verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
   city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
@@ -121,7 +121,7 @@ export function addBid(job:Job,user:Account,rate:number,id=uid(),sample=''){
   if(!canQuote(job)||!canAccept(job,user)||!user.online||!Number.isFinite(rate)||rate<=0||rate>9999999)return
   const quotes=job.quotes??=[]
   if(!sample&&quotes.some(b=>!b.sample&&b.provider===user.id))return
-  const total=Math.round(Math.round(rate*100)*(job.schedule?.minutes??60)/60)/100
+  const total=rateTotal(rate,job.schedule)
   if(total<=0||!Number.isSafeInteger(Math.round(total*100)))return
   const bid:Bid={id,provider:user.id,name:sample||user.name,rate,total,sample:!!sample}
   quotes.push(bid)

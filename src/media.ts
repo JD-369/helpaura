@@ -149,18 +149,21 @@ export async function addPhoto(input:HTMLInputElement){
     if(!file.type.startsWith('image/')||file.size>20*1024*1024)throw Error()
     const img=new Image(),url=URL.createObjectURL(file)
     try{img.src=url;await img.decode()}finally{URL.revokeObjectURL(url)}
-    const factor=Math.min(1,(form.id==='edit'?320:1440)/Math.max(img.naturalWidth,img.naturalHeight))
+    const profile=form.id==='edit'||form.id==='register'
+    const factor=Math.min(1,(profile?192:1440)/Math.max(img.naturalWidth,img.naturalHeight))
     const canvas=document.createElement('canvas')
     canvas.width=Math.max(1,Math.round(img.naturalWidth*factor))
     canvas.height=Math.max(1,Math.round(img.naturalHeight*factor))
     canvas.getContext('2d')!.drawImage(img,0,0,canvas.width,canvas.height)
-    if(form.id==='edit'){
+    if(profile){
       const photo=canvas.toDataURL('image/jpeg',0.8)
       form.querySelector<HTMLInputElement>('[name=portrait]')!.value=photo
       const avatar=form.querySelector<HTMLElement>('.avatar')!
       const img=new Image()
       img.alt='Profile photo';img.src=photo
       avatar.replaceChildren(img)
+      const share=form.querySelector<HTMLInputElement>('[name=sharePortrait]')
+      if(share)share.checked=true
       return
     }
     draft(form).photo=await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(),'image/jpeg',0.84))

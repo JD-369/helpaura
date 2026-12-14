@@ -4,9 +4,9 @@ import { androidPreview } from './location.ts'
 import { canQuote } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
-import { refundFor, travelDeduction, durationText } from './pricing.ts'
+import { billableText, rateUnits, type RateUnit, refundFor, travelDeduction, durationText } from './pricing.ts'
 import { wifiAvailable } from './pair.ts'
-import { sharedWork, solo, paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Job } from './model.ts'
+import { sharedWork, solo, paired, current, db, displayDate, today, jobStatus, archived, expired, providerName, canContact, canAccept, type Role, type Bid, type Job } from './model.ts'
 
 export const ui = {
   page:db.session && current()?'home':'intro', step:0, role:'customer' as Role, signup:false, localLogin:false, authMethod:'email' as Method,
@@ -22,7 +22,23 @@ const header=(title:string,back='',right='')=>`<header>${back?circle(back,'Arrow
 const avatar=(name:string,cls='')=>`<span class="avatar tone${name.length%3} ${cls}">${esc(getInitials(name))}</span>`
 const rating=(p:Provider)=>sharedWork?'<span>Test profile</span>':`<span class="line">${icon('Star',16,'gold fill')} ${p.rating.toFixed(1)} <span class="muted">/5</span></span>`
 const verified=(p:Provider)=>p.verified?`<span aria-label="Verified">${icon('BadgeCheck',17,'gold')}</span>`:''
-const price=(p:Provider)=>`<strong>${formatPrice(p.price)}</strong><span class="muted">/${p.priceUnit}</span>`
+const rateLabel=(amount?:number,unit:RateUnit='hour')=>amount?formatPrice(amount)+'/'+unit:'Rate on request'
+const price=(p:Provider)=>p.price?`<strong>${formatPrice(p.price)}</strong><span class="muted">/${p.priceUnit}</span>`:'<strong class="unpriced">Rate on request</strong>'
+function workerAvatar(name:string,photo?:string,id?:string,cls=''){
+  if(photo?.startsWith('data:image/jpeg;base64,'))return `<span class="avatar ${cls}"><img alt="${esc(name)}" src="${esc(photo)}"></span>`
+  if(id==='p4')return `<span class="avatar divya ${cls}" role="img" aria-label="Divya Thomas"></span>`
+  return avatar(name,cls)
+}
+function unitPicker(unit:RateUnit='hour'){
+  if(inCloud()&&!sharedWork)return '<input name="unit" type="hidden" value="hour">'
+  return `<label>Pricing<select name="unit">${Object.entries(rateUnits).map(([key,label])=>`<option value="${key}" ${unit===key?'selected':''}>${label}</option>`).join('')}</select></label>`
+}
+function photoField(){
+  const u=current()
+  return `<div class="line photo-input">${portrait()}<label class="upload link">${u.portrait?'Change photo':'Add photo'}<input type="file" name="photo" accept="image/*" aria-label="Change photo"></label><small class="media-status"></small></div>
+    <input type="hidden" name="portrait" value="${esc(u.portrait||'')}">
+    ${u.role==='provider'?`<label class="line share-photo"><input type="checkbox" name="sharePortrait" ${u.sharePortrait?'checked':''}>Show profile photo to customers</label>`:''}`
+}
 const empty=(text:string)=>`<p class="empty">${text}</p>`
 const field=(name:string,title:string,hint='',type='text',more='',required=true)=>`<label>${title}<input name="${name}" type="${type}" placeholder="${hint}" ${required?'required':''} ${more}></label>`
 const submit=(label:string,cls='')=>`<div class="error" role="alert"></div><button class="primary ${cls}" type="submit">${label}</button>`
@@ -105,7 +121,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.16</p></main>`
+      <p class="note">HelpAura 1.17</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -143,7 +159,7 @@ function login(){
     ${testOptions()}</div>`}</main>`
 }
 function card(p:Provider){
-  return button('provider:'+p.id,`<span class="row top">${avatar(p.name)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
+  return button('provider:'+p.id,`<span class="row top">${workerAvatar(p.name,p.portrait,p.id)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
   <span><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${p.job}</small></span>
   <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km'}</span>
   <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
@@ -156,7 +172,6 @@ export function results(){
   ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(sharedWork?'No matching workers yet. Post a request or ask a tester to sign in as a provider.':u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')+button('request','Post a job'+icon('ArrowRight',16),'link line center wide')}`
 }
 
-export const rateFor=(id:string)=>providers.find(p=>p.category===id)?.price||350
 export const categoryName=(id:string)=>categories.find(c=>c.id===id)?.label||'Service'
 const categoryIcon=(c:typeof categories[number])=>icon(c.icon[0].toUpperCase()+c.icon.slice(1),21)
 export function categoryRow(form=false){
@@ -175,7 +190,6 @@ function extras(){
 }
 const policy=`Full refund before the provider starts travelling. Once the journey starts, ${travelDeduction}% is deducted and you receive ${100-travelDeduction}% back.`
 const scheduleFields=(p?:Provider)=>{
-  const rate=p?.price??rateFor(ui.trade)
   const minimum=today()
   const start=new Date(Date.now()+3600000)
   start.setMinutes(0,0,0)
@@ -186,9 +200,11 @@ const scheduleFields=(p?:Provider)=>{
     <h3 class="line">${icon('CalendarClock',18)} Schedule</h3>
     <div class="pair">${field('date','Start date','','date',attrs(start))}${field('time','Start time','','time',`value="${clock(start)}"`)}</div>
     <div class="pair">${field('endDate','End date','','date',attrs(end))}${field('endTime','End time','','time',`value="${clock(end)}"`)}</div>
-    ${p?`<input type="hidden" name="budget" value="${rate}">`:field('budget','Hourly rate (₹)','','number',`step="0.01" min="0.01" max="9999999" value="${rate}" inputmode="decimal"`)}
+    ${p?.price?`<input type="hidden" name="budget" value="${p.price}"><input type="hidden" name="unit" value="${p.priceUnit}">`:
+      `<div class="pair">${unitPicker()}${field('budget',p?'Your offer (₹)':'Your rate (₹)','Enter amount','number','step="0.01" min="0.01" max="9999999" inputmode="decimal"')}</div>`}
+    ${p&&!p.price?'<small>Rate on request. Propose a rate for the worker to accept.</small>':''}
     <output class="quote" aria-live="polite"></output>
-    <small>Charged continuously, including overnight hours.</small></section>`
+    <small class="billing-note"></small></section>`
 }
 function voiceInput(){
   return `<section class="voice-input"><div class="row"><strong>Voice note</strong>
@@ -279,7 +295,7 @@ function choices(name:string,items:{id:string,label:string}[],checked:string[]){
 }
 function servicesFields(){
   const u=current()
-  return `<strong>Job categories</strong><small>Select all services you offer. Customers can see your name, city, services, introduction, working hours and rate.</small>
+  return `<strong>Job categories</strong><small>Select all services you offer. Customers can see your name, shared profile photo, city, services, introduction, working hours and rate.</small>
   ${choices('trades',categories,u.trades||[])}
   <label>About your work<textarea required name="about" rows="3" maxlength="600" placeholder="Describe your skills and experience">${esc(u.about||'')}</textarea></label>
   ${proofField(4)}`
@@ -288,13 +304,13 @@ function hoursFields(){
   const u=current()
   return `<strong>Available days</strong>${choices('days',weekdays.map(id=>({id,label:id})),u.days||[])}
     <div class="pair">${field('from','Start time','','time','value="'+esc(u.from||'09:00')+'"')}${field('to','End time','','time','value="'+esc(u.to||'18:00')+'"')}</div>
-    ${field('rate','Usual hourly rate (optional)','₹ per hour','number',`min="0.01" max="9999999" step="0.01" value="${u.rate||''}"`,false)}
-    <small>If left blank, direct bookings use the pilot rate of ₹350 per hour. You can quote separately for posted jobs.</small>`
+    <div class="pair">${unitPicker(u.rateUnit)}${field('rate','Rate (optional)','₹ amount','number',`min="0.01" max="9999999" step="0.01" value="${u.rate||''}" inputmode="decimal"`,false)}</div>
+    <small>Leave blank to display “Rate on request”. Customers can propose a rate for you to accept.</small>`
 }
 function registration(){
   const u=current()
   const steps=[
-    ['Personal details',`${field('name','Full name','Your name','text',`maxlength="48" autocomplete="name" value="${esc(u.name==='Service provider'?'':u.name)}"`)}
+    ['Personal details',`${photoField()}${field('name','Full name','Your name','text',`maxlength="48" autocomplete="name" value="${esc(u.name==='Service provider'?'':u.name)}"`)}
       ${field('phone','Phone number','+91 98765 43210','tel',`maxlength="20" autocomplete="tel" value="${esc(u.phone||'')}"`)}
       ${field('email','Email address','you@example.com','email',`maxlength="100" autocomplete="email" value="${esc(u.email||'')}"`)}
       ${geoAction()}${cityInput(true)}
@@ -316,8 +332,7 @@ function workFields(){
 }
 function editProfile(){
   const u=current()
-  return `<form id="edit"><div class="line photo-input">${portrait()}<label class="upload link">Change photo<input type="file" name="photo" accept="image/*" aria-label="Change photo"></label><small class="media-status"></small></div>
-    <input type="hidden" name="portrait" value="${esc(u.portrait||'')}">
+  return `<form id="edit">${photoField()}
     ${field('name','Full name','','text',`maxlength="60" value="${esc(u.name)}"`)}
     ${field('phone','Phone number','+91 98765 43210','tel',`maxlength="20" value="${esc(u.phone??(u.contact.includes('@')?'':u.contact))}"`,false)}
     ${field('email','Email','you@example.com','email',`maxlength="100" value="${esc(u.email??(u.contact.includes('@')?u.contact:''))}"`,false)}
@@ -366,15 +381,15 @@ function detail(){
   const active=db.jobs.find(j=>j.providerId===ui.provider&&j.owner===db.session&&canContact(j))
   const p=selected(), fav=current().favorites.includes(p.id)
   return `<main>${header('Provider profile','back',button('favorite',icon('Heart',20,fav?'fill danger':''),'round',fav?'Remove from favourites':'Add to favourites',`aria-pressed="${fav}"`))}
-  <div class="stack spaced inset"><section class="dark profileHero">${avatar(p.name,'large')}<h2 class="line">${esc(p.name)} ${verified(p)}</h2>
+  <div class="stack spaced inset"><section class="dark profileHero">${workerAvatar(p.name,p.portrait,p.id,'large')}<h2 class="line">${esc(p.name)} ${verified(p)}</h2>
   <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km away'}</p>
   ${p.pcc?`<div class="pcc line">${icon('ShieldCheck',16)} Police clearance certificate (PCC)</div>`:''}
   ${sharedWork?'':stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
-  <section><h3>About the work</h3><p>${esc(p.description)}</p><div class="chips">${p.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section>
+  <section><h3>About the work</h3><p>${esc(p.description)}</p>${p.hours?`<p>${esc(p.hours)}</p>`:''}<div class="chips">${p.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section>
   ${active?contactButtons(active):`<div class="card row"><div><small>Starting price</small>${price(p)}</div>${sharedWork?'<small>Chat opens after acceptance</small>':button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>`}
   <section class="stack"><div class="row"><h3>Ratings &amp; reviews</h3><span class="line">${rating(p)} (${p.reviewCount})</span></div>
   ${p.reviews.map(r=>`<article class="card"><div class="row"><strong>${r.author}</strong><small>${r.date}</small></div><div class="line stars">${[1,2,3,4,5].map(n=>icon('Star',14,n<=r.rating?'gold fill':'muted')).join('')}</div><p>${r.text}</p></article>`).join('')}</section></div></main>
-  <footer class="row"><div><small>Per hour</small><h2>${formatPrice(p.price)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?' Book '+esc(p.name.split(' ')[0]):'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
+  <footer class="row"><div><small>Pricing</small><h2>${rateLabel(p.price,p.priceUnit)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?(p.price?' Book '+esc(p.name.split(' ')[0]):' Make an offer'):'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
 }
 function bookingsPage(pro=false){
   const jobs=db.jobs.filter(j=>pro?j.assigned===db.session:j.owner===db.session&&j.providerId)
@@ -406,7 +421,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.16</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.17</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -482,7 +497,7 @@ function profile(){
   if(ui.page==='profile'&&u.role==='provider')return header('My profile')+`<div class="stack inset">
   <div class="card stack worker-id"><div class="row">${portrait()}<div><h2>${esc(u.name)}</h2><small>${(u.trades||[u.trade]).map(t=>categoryName(t)).join(' · ')}</small></div>
   ${button('modal:edit',icon('Pencil',15)+' Edit','line badge push','Edit profile')}</div>
-  <div class="stack border">${u.registered?'<strong>'+esc(u.days!.join(', '))+' · '+esc(u.from!)+'–'+esc(u.to!)+'</strong>'+(u.rate?'<span>'+formatPrice(u.rate)+'/hour</span>':''):''}${u.about?`<p>${esc(u.about)}</p>`:''}
+  <div class="stack border">${u.registered?'<strong>'+esc(u.days!.join(', '))+' · '+esc(u.from!)+'–'+esc(u.to!)+'</strong><span>'+rateLabel(u.rate,u.rateUnit)+'</span>':''}${u.about?`<p>${esc(u.about)}</p>`:''}
   <span class="line">${icon('MapPin',16)} ${esc([u.address,u.city].filter(Boolean).join(', '))}</span>
   <span class="line">${icon('Phone',16)} ${esc(u.phone||'Add phone number')}</span>
   <span class="line">${icon('Mail',16)} ${esc(u.email||'Add email')}</span></div></div>
@@ -498,15 +513,61 @@ function profile(){
   ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
-  if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${esc(p.name)}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
+  if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,workerAvatar(p.name,p.portrait,p.id)+`<span><strong>${esc(p.name)}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
   if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>You can remove your local profile from this device. Clearing app storage removes all profiles.</p>'
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
-  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Identity and training documents stay on this device. Removing this login clears both local profiles and documents on this device. Shared records and other devices are unaffected.</p>'
+  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Shared profile photos are visible to customers. Identity and training documents stay on this device. Removing this login clears both local profiles and documents on this device. Shared records and other devices are unaffected.</p>'
   else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
   if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
+}
+function bidder(b:Bid,j:Job){
+  const p=providers.find(p=>b.sample?p.name===b.name:p.id===b.provider)
+  const local=!sharedWork&&!b.sample?db.users.find(u=>u.role==='provider'&&u.id===b.provider):undefined
+  const name=p?.name||local?.name||b.name
+  const photo=p?.portrait||(local?.sharePortrait?local.portrait:undefined)
+  const hours=p?.hours||(local?.days?.length?local.days.join(', ')+' · '+local.from+'–'+local.to:'')
+  const skills=p?.skills.length?p.skills:(local?.trades||[j.category]).map(categoryName)
+  const about=p?.description||local?.about
+  const city=p?.location||local?.city
+  const pricing=p?rateLabel(p.price,p.priceUnit):rateLabel(local?.rate,local?.rateUnit)
+  return {name,photo,hours,skills,about,city,pricing,id:p?.id}
+}
+function quoteCard(j:Job,b:Bid,pro:boolean){
+  const w=bidder(b,j)
+  return `<div class="bid">
+    <div class="line bid-person">${workerAvatar(w.name,w.photo,w.id,'small')}
+      <div><strong>${esc(w.name)}</strong><small>${b.sample?'Demo quote · ':''}${j.schedule?rateLabel(b.rate,j.schedule.unit)+' · '+billableText(j.schedule):'Flat amount'}</small></div>
+      <strong class="push">${formatPrice(b.total)}</strong>
+    </div>
+    ${j.selectedQuote===b.id?'<span class="badge">Selected</span>':!pro&&canQuote(j)?
+      button('choose:'+j.id+':'+b.id,'View '+esc(w.name)+icon('ChevronRight',16),'primary wide yellow','','aria-haspopup="dialog"'):''}
+  </div>`
+}
+function workerPreview(j:Job,b:Bid){
+  const w=bidder(b,j)
+  return `<form id="choose">
+    <div class="preview-body stack">
+      <div class="line">${workerAvatar(w.name,w.photo,w.id)}
+        <div><h3>${esc(w.name)}</h3>${w.city?`<small class="line">${icon('MapPin',14)}${esc(w.city)}</small>`:''}</div>
+      </div>
+      <div class="chips">${w.skills.map(skill=>`<span>${esc(skill)}</span>`).join('')}</div>
+      ${w.about?`<p>${esc(w.about)}</p>`:''}
+      ${w.hours?`<span class="line">${icon('CalendarDays',16)} ${esc(w.hours)}</span>`:''}
+      <div class="row bid-summary">
+        <div><small>Usual rate</small><strong>${w.pricing}</strong></div>
+        <div><small>Quoted total</small><strong>${formatPrice(b.total)}</strong></div>
+      </div>
+      <details><summary>Booking and cancellation details</summary>
+        <p>${esc(j.title)}</p>
+        ${j.schedule?`<small>${billableText(j.schedule)} × ${rateLabel(b.rate,j.schedule.unit)}</small>`:''}
+        <p>Confirming this worker closes the other quotes.</p>${cancelInfo}
+      </details>
+    </div>
+    ${submit('Confirm worker · '+formatPrice(b.total),'yellow')}
+  </form>`
 }
 function quoteList(j:Job,pro:boolean){
   if(j.providerId||j.owner==='sample')return ''
@@ -514,12 +575,7 @@ function quoteList(j:Job,pro:boolean){
   if(!pro&&j.urgent&&canQuote(j)&&!list.length)return '<div class="bids"><small>Waiting for worker quotes. New quotes will appear here automatically.</small></div>'
   if(!list.length)return canQuote(j)&&!pro?'<small>Waiting for provider quotes</small>':''
   return `<section class="bids"><h3>${pro?'Your quote':(j.urgent&&canQuote(j)?'Open quotes':'Provider quotes')+' ('+list.length+')'}</h3>
-    ${list.map(b=>`<div class="bid">
-      <div class="row"><strong>${esc(b.name)}</strong><strong>${formatPrice(b.total)}</strong></div>
-      <small>${b.sample?'Demo quote · ':''}${j.schedule?formatPrice(b.rate)+'/hr · '+durationText(j.schedule.minutes):'Flat amount'}</small>
-      ${j.selectedQuote===b.id?'<span class="badge">Selected</span>':!pro&&canQuote(j)?
-        button('choose:'+j.id+':'+b.id,'Choose '+esc(b.name),'primary wide yellow'):''}
-    </div>`).join('')}</section>`
+    ${list.map(b=>quoteCard(j,b,pro)).join('')}</section>`
 }
 function jobCard(j:Job,pro:boolean){
   const u=current(),owner=db.users.find(a=>a.id===j.owner)
@@ -551,7 +607,7 @@ function jobCard(j:Job,pro:boolean){
   ${j.details&&j.title!==j.details?`<p>${esc(j.details)}</p>`:''}
   ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
   <div class="info">${date?`Start <span>${date}</span>`:''}
-  ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${formatPrice(s.rate)}/hr</span>`:''}
+  ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${rateLabel(s.rate,s.unit)}</span>`:''}
   Address <span>${esc(j.address)}</span></div>
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
   ${pro||!j.urgent?quoteList(j,pro):''}
@@ -714,9 +770,9 @@ export function sheetView(){
       break
     }
     case 'book':
-      title='Book '+esc(p.name)
+      title=(p.price?'Book ':'Make an offer to ')+esc(p.name)
       body=`<form id="book">${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
-      ${cancelInfo}<small>${inCloud()||solo?'Chat and voice notes open after acceptance.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit('Confirm booking','yellow')}</form>`
+      ${cancelInfo}<small>${inCloud()||solo?'Chat and voice notes open after acceptance.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit(p.price?'Confirm booking':'Send offer','yellow')}</form>`
       break
     case 'chat':{
       const active=db.jobs.find(j=>j.providerId===p.id&&j.owner===u.id&&canContact(j))
@@ -731,19 +787,16 @@ export function sheetView(){
       const j=getJob()!
       title='Send a quote'
       body=`<form id="bid"><h3>${esc(j.title)}</h3>
-        ${field('rate',j.schedule?'Your hourly rate (₹)':'Total price (₹)','Enter your price','number','min="0.01" max="9999999" step="0.01" inputmode="decimal"')}
-        <output class="quote">${j.schedule?durationText(j.schedule.minutes)+' · ':''}Enter your price to see the total.</output>
+        ${field('rate',j.schedule?'Your '+rateUnits[j.schedule.unit||'hour'].toLowerCase()+' rate (₹)':'Total price (₹)','Enter your price','number','min="0.01" max="9999999" step="0.01" inputmode="decimal"')}
+        <output class="quote">${j.schedule?billableText(j.schedule)+' · ':''}Enter your price to see the total.</output>
         <small>The customer can select one provider. You’ll see the job in My jobs if chosen.</small>
         ${submit('Send quote','yellow')}</form>`
       break
     }
     case 'choose':{
       const j=getJob()!,b=j.quotes!.find(b=>b.id===ui.bid)!
-      title='Confirm provider'
-      body=`<form id="choose"><h3>${esc(b.name)}</h3><p>${esc(j.title)}</p>
-        <div class="quote row">Total to pay <strong>${formatPrice(b.total)}</strong></div>
-        <p>Choosing this quote confirms the job. Other quotes will close.</p>
-        ${cancelInfo}${submit('Confirm provider','yellow')}</form>`
+      title='Worker profile'
+      body=workerPreview(j,b)
       break
     }
     case 'cancel':

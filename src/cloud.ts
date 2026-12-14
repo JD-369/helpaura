@@ -1,9 +1,10 @@
 import { workSession, refreshBearer } from './otp.ts'
+import { asUnit } from './pricing.ts'
 import { providers, categories } from './data.ts'
 import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
-type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role}
-type Snapshot={media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role,sentPortrait?:string}
+type Snapshot={media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],rate?:number,unit?:string,portrait?:string,hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 const examples=providers.slice()
 let syncNotice='',availableNow=false
 export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
@@ -79,9 +80,9 @@ function applySnapshot(data:Snapshot){
       if(data.workers){
         providers.splice(0,providers.length,...data.workers.map(w=>({
           id:w.id,name:w.name,category:w.trade,job:categories.find(c=>c.id===w.trade)?.label||'Service provider',
-          trades:w.trades,price:w.hourly||350,priceUnit:'hour',location:w.city||'HelpAura pilot',distanceKm:0,available:w.available,
+          trades:w.trades,price:w.rate??(w.hourly===350?undefined:w.hourly),priceUnit:asUnit(w.unit),portrait:w.portrait,hours:w.hours,location:w.city||'HelpAura pilot',distanceKm:0,available:w.available,
           experienceYears:0,jobsDone:0,verified:false,rating:0,reviewCount:0,skills:(w.trades||[]).map(t=>categories.find(c=>c.id===t)?.label||'Other'),reviews:[],
-          description:[w.about,w.hours].filter(Boolean).join(' · ')||'Book this worker directly or post a request to compare quotes.'
+          description:w.about||'Book this worker directly or post a request to compare quotes.'
         })))
       }
     }
@@ -122,11 +123,15 @@ export function cloudAction(action:string,payload:object={}){
   const op=cloudQueue.then(async()=>{
     if(!config||config!==connection)throw Error('Reconnect to Supabase.')
     const u=current()
+    const portrait=u.sharePortrait&&u.portrait?u.portrait:''
+    const sendPortrait=config.bearer&&config.role==='provider'&&u.registered&&action==='sync'&&config.sentPortrait!==portrait
     const profile=config.bearer?{name:u.name,trade:u.trade,...(u.registered&&action==='sync'?{
-      trades:u.trades,city:u.city,about:u.about,hourly:u.rate,hours:u.days?.join(', ')+' · '+u.from+'–'+u.to
+      trades:u.trades,city:u.city,about:u.about,rate:u.rate,unit:asUnit(u.rateUnit),
+      ...(sendPortrait?{portrait}:{}),hours:u.days?.join(', ')+' · '+u.from+'–'+u.to
     }:{})}:undefined
     const snapshot=await cloudRequest(config,action,{...payload,...profile},revision)
     if(config!==connection)throw Error('Test disconnected.')
+    if(sendPortrait)config.sentPortrait=portrait
     return applySnapshot(snapshot)
   })
   cloudQueue=op.then(()=>{},()=>{})

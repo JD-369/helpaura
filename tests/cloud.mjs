@@ -80,7 +80,7 @@ try{
   await p.getByText('Send quote').click()
   await p.locator('[name=rate]').fill('500');await submit(p,'bid')
   await click(c,'requests')
-  await c.getByText('Choose Demo Provider').click();await submit(c,'choose')
+  await c.getByText('View Demo Provider').click();await submit(c,'choose')
   await click(p,'tab:bookings')
   await p.getByText('Start journey').click()
   await p.getByText('Mark complete').click()

@@ -71,7 +71,7 @@ try{
   await urgent(p).getByText('Send quote').click()
   await p.locator('[name=rate]').fill('450')
   await p.locator('#bid button[type=submit]').click()
-  await urgent(c).getByText('Choose Demo Provider').click();await submit('choose')
+  await urgent(c).getByText('View Demo Provider').click();await submit('choose')
   await urgent(p).getByText('Start journey').waitFor()
   await c.clock.setFixedTime(new Date(Date.now()+62000))
   await urgent(c).getByText('Chat & voice').waitFor()

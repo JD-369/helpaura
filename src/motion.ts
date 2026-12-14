@@ -2,6 +2,12 @@ import { ui, introActions } from './views.ts'
 
 export const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
 
+export const spring='cubic-bezier(.2,.88,.28,1.13)'
+export function enterView(panel:Element|null){
+  if(!panel||reduced())return
+  panel.animate([{transform:'translate3d(0,12px,0)',opacity:.55},{transform:'none',opacity:1}],{duration:325,easing:spring})
+}
+
 export function changeStep(step:number){
   const intro=document.querySelector<HTMLElement>('.intro')
   if(!intro)return
@@ -23,7 +29,7 @@ export function changeStep(step:number){
   if(!reduced()&&(old===2||ui.step===2)){
     actions.getAnimations().forEach(a=>a.cancel())
     actions.animate([{transform:'translateY(14px)',opacity:0},{transform:'none',opacity:1}],
-      {duration:280,easing:'ease-out'})
+      {duration:325,easing:spring})
   }
 }
 

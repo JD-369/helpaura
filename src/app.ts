@@ -1,5 +1,5 @@
 import { connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
-import { mountOffers, changeStep, reduced } from './motion.ts'
+import { mountOffers, changeStep, reduced, spring, enterView } from './motion.ts'
 import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, forgetLogin, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountPager } from './bookings.ts'
@@ -12,9 +12,9 @@ import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
-import { postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
+import { postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
 
-import { quote, durationText, expiration, refundFor } from './pricing.ts'
+import { quote, asUnit, billableText, rateTotal, expiration, refundFor } from './pricing.ts'
 import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
 import { callJob, validateCall, endCall } from './calls.ts'
 try{if(localStorage.getItem('helpaura.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}
@@ -77,7 +77,7 @@ function animateRequests(show:boolean){
   root.querySelector('.request-list,#post')?.animate([
     {transform:'translateY('+(show?8:-8)+'px)',opacity:.65},
     {transform:'none',opacity:1}
-  ],{duration:190,easing:'ease-out'})
+  ],{duration:320,easing:spring})
 }
 function showPosted(id:string,urgent:boolean){
   ui.posted=id
@@ -100,7 +100,20 @@ function flash(message:string){
   toast.textContent=message
   hideToast=window.setTimeout(()=>toast.textContent='',2700)
 }
+let dismissal:Animation|undefined
+function dismissSheet(){
+  if(reduced()||!sheet.open)return closeSheet()
+  if(dismissal||sheet.querySelector('#remove-profile[data-pending]'))return
+  const y=sheet.style.transform||'none'
+  dismissal=sheet.animate([{transform:y,opacity:1},{transform:'translateY('+(y==='none'?42:185)+'px)',opacity:0}],{duration:145,easing:'ease-in'})
+  dismissal.onfinish=()=>closeSheet()
+}
+function stopDismissal(){
+  if(dismissal){dismissal.onfinish=null;dismissal.cancel();dismissal=undefined}
+  sheet.style.transform=''
+}
 function closeSheet(){
+  stopDismissal()
   if(sheet.querySelector('#remove-profile[data-pending]')&&current())return
   if(['pair','manual-pair'].includes(ui.modal)&&!paired)leavePair()
   if(sheet.open){closeCamera();if(sheet.querySelector('[data-busy]'))stopRecording();sheet.close()}
@@ -128,18 +141,15 @@ function render(preserve=false,message=''){
   const fromIntro=!!root.querySelector('.intro')
   const fromLogin=!!root.querySelector('.login')
   offers?.destroy()
-  const oldPage=root.querySelector<HTMLElement>('main.worker')?.dataset.page
+  const oldPage=root.dataset.page
+  root.dataset.page=ui.page
   root.innerHTML=view()
   if(inCloud())cloudStatus()
-  if(oldPage&&oldPage!==ui.page&&!reduced()){
-    root.querySelector('main.worker')?.animate([
-      {opacity:.4,transform:'translate3d(0,12px,0)'},{opacity:1,transform:'none'}
-    ],{duration:255,easing:'cubic-bezier(.2,.8,.22,1)'})
-  }
+  if(oldPage&&oldPage!==ui.page&&!fromIntro&&!fromLogin&&!preserve)enterView(root.querySelector('.booking-window')||root.querySelector('main'))
   if(!reduced()&&((fromIntro&&ui.page==='login')||(fromLogin&&ui.page!=='login'))){
     const back=ui.page==='intro'
     root.querySelector('main')?.animate([{opacity:0.24,transform:'translateX('+(back?-18:18)+'px)'},{opacity:1,transform:'none'}],
-      {duration:270,easing:'cubic-bezier(.22,.8,.25,1)'})
+      {duration:320,easing:spring})
   }
   bookingPager=mountPager(root,positions,switchEmergency)
   offers=mountOffers(root)
@@ -173,6 +183,8 @@ function modal(name:string){
   ui.modal=name
   if(name==='alerts'){ current().unread=0;save();root.querySelector('.round i')?.remove()
     root.querySelector('[data-act="modal:alerts"]')?.setAttribute('aria-label','Notifications, 0 new') }
+  stopDismissal()
+  sheet.classList.toggle('worker-preview',name==='choose')
   sheet.innerHTML=sheetView()
   if(!sheet.open)sheet.showModal()
   sheet.scrollTop=0
@@ -214,7 +226,7 @@ function back(){
   if(finishingLogin)return true
   if(document.querySelector('#call[open]')){endCall();return true}
   if(document.querySelector('.camera-view:not([hidden]),.camera-consent:not([hidden])')){closeCamera();return true}
-  if(ui.modal){closeSheet();return true}
+  if(ui.modal){dismissSheet();return true}
   if(ui.page==='register'){registrationBack();return true}
   if(ui.page==='intro'){
     if(ui.step===0)return false
@@ -320,7 +332,7 @@ function handle(action:string,el:HTMLElement){
       return
     }
     case 'back':return back()
-    case 'close':return closeSheet()
+    case 'close':return dismissSheet()
     case 'tab':case 'page':
       if(ui.page===value)return
       ui.trade='plumber';ui.posted='';ui.past=false;ui.requests=false
@@ -371,8 +383,6 @@ function handle(action:string,el:HTMLElement){
       closeSheet()
       const form=root.querySelector<HTMLFormElement>('#post')!
       form.querySelector('.category-picker')!.outerHTML=categoryRow(true)
-      const rate=form.querySelector<HTMLInputElement>('[name=budget]')
-      if(rate&&!rate.dataset.edited)rate.value=String(rateFor(value))
       updatePrice(form)
       return
     }
@@ -401,7 +411,7 @@ function handle(action:string,el:HTMLElement){
       const slider=root.querySelector('.slider span')
       if(slider&&!reduced())slider.animate([
         {transform:'translateX('+(u.online?0:26)+'px)'},{transform:'translateX('+(u.online?26:0)+'px)'}
-      ],{duration:275,easing:'cubic-bezier(.2,.83,.3,1)'})
+      ],{duration:320,easing:spring})
       root.querySelector<HTMLElement>('.availability,.offline-note')?.focus({preventScroll:true})
       return
     }
@@ -434,13 +444,13 @@ document.addEventListener('click',e=>{
   if(current()?.role==='provider'||ui.role==='provider'&&ui.page==='login')enableChime()
   if(target===sheet){
     const box=sheet.getBoundingClientRect()
-    if(e.clientY<box.top||e.clientX<box.left||e.clientX>box.right||e.clientY>box.bottom)closeSheet()
+    if(e.clientY<box.top||e.clientX<box.left||e.clientX>box.right||e.clientY>box.bottom)dismissSheet()
     return
   }
   const button=target.closest<HTMLElement>('[data-act]')
   if(button)handle(button.dataset.act!,button)
 })
-sheet.addEventListener('cancel',e=>{e.preventDefault();closeSheet()})
+sheet.addEventListener('cancel',e=>{e.preventDefault();dismissSheet()})
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open&&!document.querySelector('#call[open]'))back()})
 root.addEventListener('input',e=>{
   const input=e.target as HTMLInputElement
@@ -584,6 +594,7 @@ function registrationStep(form:HTMLFormElement,index:number){
   form.querySelector('progress')!.value=index+1
   form.querySelector('.error')!.textContent=''
   form.querySelector('button[type=submit]')!.textContent=index===steps.length-1?'Finish registration':'Continue'
+  enterView(steps[index])
   steps[index].querySelector('h2')!.focus({preventScroll:true})
   root.querySelector('main')!.scrollTop=0
 }
@@ -717,7 +728,7 @@ document.addEventListener('submit',async e=>{
         const file=data.get('proof'+i)
         return file instanceof File&&file.name?[{id:uid(),kind,file,name:file.name}]:[]
       })
-      const updates:Partial<Account>={...details,about:value('about'),idType:value('idType')}
+      const updates:Partial<Account>={...details,sharePortrait:data.has('sharePortrait'),about:value('about'),idType:value('idType')}
       if(registering||u.registered){
         if(!details.email||!details.phone)return error('Enter both a phone number and an email address.')
         if(!idTypes.includes(value('idType'))||![...keep,...additions].some(d=>d.kind===proofTypes[0]))return error('A government ID is required. Attach a replacement before removing it.')
@@ -726,7 +737,7 @@ document.addEventListener('submit',async e=>{
         const days=weekdays.filter(day=>data.getAll('days').includes(day))
         if(!trades.length||!days.length)return error('Choose at least one job category and one available day.')
         if(value('from')>=value('to'))return error('End time must be later than start time.')
-        Object.assign(updates,{registered:true,trades,trade:trades[0],days,from:value('from'),to:value('to'),rate:Number(value('rate'))||undefined})
+        Object.assign(updates,{registered:true,trades,trade:trades[0],days,from:value('from'),to:value('to'),rate:Number(value('rate'))||undefined,rateUnit:asUnit(value('unit'))})
       }
       if(additions.some(d=>!validProof(d.file)))
         return error('Choose a PDF, JPG or PNG file up to 5 MB.')
@@ -809,7 +820,7 @@ document.addEventListener('submit',async e=>{
         const tester=account('provider','Demo provider','',true)
         const rate=job.schedule?.rate||500
         addBid(job,tester,rate,uid(),'Anil K.')
-        addBid(job,tester,Math.ceil(rate*1.1),uid(),'Sara M.')
+        addBid(job,tester,Math.ceil(rate*1.1),uid(),job.category==='cleaning'?'Divya Thomas':'Sara M.')
       }
       sendPair('post',id,{...job,phone:'',ttl:expiresAt?expiresAt-job.postedAt!:undefined})
       if(direct){
@@ -823,14 +834,19 @@ document.addEventListener('submit',async e=>{
 
 function formPrice(form:HTMLFormElement){
   const f=new FormData(form)
-  return quote(f.get('date')+'T'+f.get('time'),f.get('endDate')+'T'+f.get('endTime'),Number(f.get('budget')))
+  return quote(f.get('date')+'T'+f.get('time'),f.get('endDate')+'T'+f.get('endTime'),Number(f.get('budget')),Date.now(),asUnit(f.get('unit')))
 }
 function updatePrice(form:HTMLFormElement|null){
   const output=form?.querySelector('output')
   if(!output||!form)return
+  const unit=asUnit(form.querySelector<HTMLInputElement>('[name=unit]')!.value)
+  const amount=form.querySelector<HTMLInputElement>('[name=budget]')!
+  const label=form.id==='book'&&amount.type==='hidden'?'Total to pay':'Proposed total'
+  form.querySelector('.billing-note')!.textContent=unit==='day'?'Each started 24-hour period counts as one day.':unit==='month'?'Each started month counts in full, measured from your start date.':'Charged by the minute, including overnight hours.'
+  if(!amount.value){output.classList.remove('invalid');output.textContent='Enter a rate to see your total.';return}
   try{
     const {schedule,total}=formPrice(form)
-    output.innerHTML=`<span>${durationText(schedule.minutes)} × ${formatPrice(schedule.rate)}/hr</span><span class="row">Total to pay <strong>${formatPrice(total)}</strong></span>`
+    output.innerHTML=`<span>${billableText(schedule)} × ${formatPrice(schedule.rate)}/${schedule.unit}</span><span class="row">${label} <strong>${formatPrice(total)}</strong></span>`
     output.classList.remove('invalid')
   }catch(e){output.textContent=(e as Error).message;output.classList.add('invalid')}
 }
@@ -843,19 +859,18 @@ document.addEventListener('input',e=>{
   }
   const form=input.form
   if(form?.id==='bid'){
-    const price=Number(input.value),minutes=getJob()?.schedule?.minutes??60
+    const price=Number(input.value),schedule=getJob()?.schedule
     form.querySelector('output')!.textContent=input.validity.valid&&price>0?
-      'Total quote · '+formatPrice(Math.round(Math.round(price*100)*minutes/60)/100):'Enter a valid price.'
+      'Total quote · '+formatPrice(rateTotal(price,schedule)):'Enter a valid price.'
     return
   }
   if(!form||!['post','book'].includes(form.id))return
-  if(input.name==='budget')input.dataset.edited='yes'
   if(input.name==='date'){
     const end=form.querySelector<HTMLInputElement>('[name=endDate]')!
     if(input.value&&end.value<input.value)end.value=input.value
     end.min=input.value||today()
   }
-  if(['date','time','endDate','endTime','budget'].includes(input.name))updatePrice(form)
+  if(['date','time','endDate','endTime','budget','unit'].includes(input.name))updatePrice(form)
 })
 document.addEventListener('change',e=>{
   const input=e.target as HTMLInputElement
@@ -1017,8 +1032,9 @@ type Drag={x:number,y:number,start:number,area:string,panel:HTMLElement,offset:n
 let touch:Drag|undefined
 function settle(t:Drag){
   if(t.area==='intro'){changeStep(ui.step);return}
+  const from=t.panel.style.transform
   t.panel.style.transform=''
-  if(t.offset&&!reduced())t.panel.animate([{transform:'translate3d('+t.offset+'px,0,0)'},{transform:'none'}],{duration:180,easing:'ease-out'})
+  if(t.offset&&!reduced())t.panel.animate([{transform:from},{transform:'none'}],{duration:320,easing:spring})
 }
 document.addEventListener('touchstart',e=>{
   if(touch)settle(touch)
@@ -1035,7 +1051,14 @@ document.addEventListener('touchstart',e=>{
 document.addEventListener('touchmove',e=>{
   if(!touch||!e.touches.length)return
   const t=touch,dx=e.touches[0].clientX-t.x,dy=e.touches[0].clientY-t.y
-  if(t.area==='sheet'||reduced())return
+  if(reduced())return
+  if(t.area==='sheet'){
+    if(t.offset||dy>0&&Math.abs(dx)<dy){
+      t.offset=Math.max(0,Math.min(145,dy*.76))
+      sheet.style.transform='translateY('+t.offset+'px)'
+    }
+    return
+  }
   if(Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>8){settle(t);touch=undefined;return}
   if(Math.abs(dx)<8&&!t.offset)return
   if(t.area==='intro'){
@@ -1054,7 +1077,7 @@ document.addEventListener('touchend',e=>{
   touch=undefined
   if(!t.panel.isConnected)return
   const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y
-  if(area==='sheet'&&dy>60&&Math.abs(dx)<dy/2)return closeSheet()
+  if(area==='sheet')return dy>60&&Math.abs(dx)<dy/2?dismissSheet():settle(t)
   if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
   if(area==='intro')return changeStep(ui.step+(dx<0?1:-1))
   else if(area==='jobs')ui.page=dx<0?'bookings':'requests'
@@ -1063,9 +1086,10 @@ document.addEventListener('touchend',e=>{
   else if(area==='detail')back()
   else render()
   if(t.panel.isConnected)return settle(t)
+  root.querySelector('main')?.getAnimations().forEach(a=>a.cancel())
   if(!reduced())root.querySelector('main')?.animate([
     {transform:'translateX('+(dx<0?13:-13)+'%)',opacity:0.72},{transform:'none',opacity:1}
-  ],{duration:210,easing:'cubic-bezier(.2,.75,.2,1)'})
+  ],{duration:320,easing:spring})
 },{passive:true})
 
 function sendPresence(){
@@ -1115,7 +1139,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     }else{
       const s=j.schedule
       if(!s||![s.start,s.end].every(v=>/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v)))return
-      item.schedule=quote(s.start,s.end,s.rate,0).schedule
+      item.schedule=quote(s.start,s.end,s.rate,0,asUnit(s.unit)).schedule
       if(!Number.isFinite(j.budget)||j.budget<0)return
       item.budget=j.budget
       item.date=s.start.slice(0,10)

@@ -16,8 +16,10 @@ export type Provider = {
   distanceKm: number
   rating: number
   reviewCount: number
-  price: number
-  priceUnit: string
+  portrait?: string
+  hours?: string
+  price?: number
+  priceUnit: import('./pricing.ts').RateUnit
   experienceYears: number
   jobsDone: number
   verified: boolean

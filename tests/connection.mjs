@@ -44,7 +44,7 @@ try{
   await single.locator('#bid button[type=submit]').click()
   await tap(single,'swap')
   await single.locator('[data-delivery]').filter({hasText:'Worker opened'}).waitFor()
-  await single.getByText('Choose Demo Provider').click()
+  await single.getByText('View Demo Provider').click()
   await single.locator('#choose button[type=submit]').click()
   await tap(single,'swap')
   await tap(single,'tab:bookings')

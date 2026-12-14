@@ -67,13 +67,20 @@ declare
   kind text;
   attachment text;
   profile_input jsonb;
+  portrait text;
+  billing text;
+  periods integer;
+  starts timestamp;
+  ends timestamp;
 begin
   if actor is null or not exists (
     select 1 from auth.users a join helpaura_private.pilot_members m on m.email=lower(a.email)
     where a.id=actor and a.email_confirmed_at is not null and m.enabled
   ) then raise exception 'Pilot access required' using errcode='42501'; end if;
   if p_role is null or p_role not in ('customer','provider') or p_action is null
-    or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length((p_payload-'photo'-'voice')::text)>12000
+    or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length((p_payload-'photo'-'voice'-'portrait')::text)>12000
+    or (p_payload ? 'portrait' and (not worker or p_action<>'sync' or jsonb_typeof(p_payload->'portrait')<>'string'
+      or octet_length(p_payload->>'portrait')>180000))
     then raise exception 'Invalid request'; end if;
 
   if p_action='media' then
@@ -111,10 +118,16 @@ begin
       if jsonb_array_length(p_payload->'trades') not between 1 and 14 or exists (
         select from jsonb_array_elements_text(p_payload->'trades') x where coalesce(x,'') !~ '^[a-zA-Z0-9_-]{1,40}$'
       ) then raise exception 'Invalid services'; end if;
-      price:=coalesce(round((p_payload->>'hourly')::numeric,2),350);
-      if price not between 0.01 and 9999999 then raise exception 'Invalid rate'; end if;
-      profile_input:=jsonb_build_object('trades',p_payload->'trades','hourly',price,
-        'city',left(p_payload->>'city',100),'about',left(p_payload->>'about',600),'hours',left(p_payload->>'hours',80));
+      billing:=coalesce(p_payload->>'unit','hour');
+      price:=round(coalesce(p_payload->>'rate',p_payload->>'hourly')::numeric,2);
+      if billing not in ('hour','day','month') or price not between 0.01 and 9999999 then raise exception 'Invalid rate'; end if;
+      portrait:=nullif(coalesce(p_payload->>'portrait',me.profile->>'portrait'),'');
+      if p_payload ? 'portrait' and portrait is not null and
+        (left(portrait,27)<>'data:image/jpeg;base64,/9j/' or split_part(portrait,',',2)<>substr(portrait,24)
+         or length(decode(substr(portrait,24),'base64'))<4) then raise exception 'Invalid portrait'; end if;
+      profile_input:=jsonb_strip_nulls(jsonb_build_object('trades',p_payload->'trades','rate',price,'unit',billing,
+        'hourly',case when billing='hour' then price end,'portrait',portrait,
+        'city',left(p_payload->>'city',100),'about',left(p_payload->>'about',600),'hours',left(p_payload->>'hours',80)));
     end if;
     if p_action='sync' and (me.profile<>profile_input or me.seen < now()-interval '8 seconds' or me.label<>label_input or me.trade<>trade_input) then
       update helpaura_private.pilot_workers set seen=now(),label=label_input,trade=trade_input,profile=profile_input
@@ -144,17 +157,33 @@ begin
       if coalesce(s->>'start','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$'
         or coalesce(s->>'end','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$'
         then raise exception 'Invalid dates'; end if;
-      mins:=extract(epoch from ((s->>'end')::timestamp-(s->>'start')::timestamp))/60;
+      starts:=(s->>'start')::timestamp;
+      ends:=(s->>'end')::timestamp;
+      mins:=extract(epoch from (ends-starts))/60;
+      billing:=coalesce(s->>'unit','hour');
       price:=round(coalesce((s->>'rate')::numeric,0),2);
       if mins not between 1 and 525600 or price not between 0.01 and 9999999 then raise exception 'Invalid schedule'; end if;
-      j:=j||jsonb_build_object('urgent',false,'date',left(s->>'start',10),'budget',round(price*mins/60,2),
-        'schedule',jsonb_build_object('start',s->>'start','end',s->>'end','minutes',mins,'rate',price));
+      -- Recalculate whole days or start-date anniversaries on the server. Ignore client totals.
+      if billing='day' then periods:=ceil(mins/1440.0);
+      elsif billing='month' then
+        periods:=12*(extract(year from ends)-extract(year from starts))+extract(month from ends)-extract(month from starts);
+        if starts+make_interval(months=>periods)<ends then periods:=periods+1; end if;
+      elsif billing<>'hour' then raise exception 'Invalid pricing unit'; end if;
+      total:=case when periods is null then round(price*mins/60,2) else price*periods end;
+      if total<=0 then raise exception 'Invalid total'; end if;
+      j:=j||jsonb_build_object('urgent',false,'date',left(s->>'start',10),'budget',total,
+        'schedule',jsonb_strip_nulls(jsonb_build_object('start',s->>'start','end',s->>'end','minutes',mins,
+          'unit',billing,'periods',periods,'rate',price)));
       if p_payload ? 'providerId' then
         select w.handle into recipient from helpaura_private.pilot_workers w
           join auth.users a on a.id=w.uid join helpaura_private.pilot_members m on m.email=lower(a.email)
           where w.handle=(p_payload->>'providerId')::uuid and w.online and w.seen>now()-interval '25 seconds'
             and m.enabled and a.email_confirmed_at is not null and (w.trade=j->>'category' or w.profile->'trades' ? (j->>'category'))
-            and price=coalesce((w.profile->>'hourly')::numeric,350);
+            -- The legacy 350 default is ambiguous until the provider syncs their actual rate.
+            and case when w.profile ? 'rate' then price=(w.profile->>'rate')::numeric and billing=w.profile->>'unit'
+              when w.profile ? 'hourly' and (w.profile->>'hourly')::numeric<>350
+                then price=(w.profile->>'hourly')::numeric and billing='hour'
+              else s ? 'unit' end;
         if recipient is null then raise exception 'Provider unavailable'; end if;
         j:=j||jsonb_build_object('providerId',recipient);
       end if;
@@ -181,7 +210,9 @@ begin
       ) then
       price:=round(coalesce((p_payload->>'rate')::numeric,0),2);
       if price not between 0.01 and 9999999 then raise exception 'Invalid price'; end if;
-      total:=round(price*coalesce((j#>>'{schedule,minutes}')::int,60)/60,2);
+      periods:=(j#>>'{schedule,periods}')::int;
+      total:=case when periods is null then round(price*coalesce((j#>>'{schedule,minutes}')::int,60)/60,2)
+        else price*periods end;
       if total<=0 then raise exception 'Invalid total'; end if;
       j:=j||jsonb_build_object('quotes',coalesce(j->'quotes','[]')||jsonb_build_array(jsonb_build_object(
         'id',p_payload->>'bid','provider',me.handle,'name',me.label,'rate',price,'total',total)));
@@ -240,7 +271,7 @@ begin
   -- A per-view fingerprint avoids sending unchanged jobs or disclosing other users' activity.
   rev:=('x'||substr(md5(items::text||coalesce(roster::text,'')),1,12))::bit(48)::bigint;
   return jsonb_build_object('revision',rev,'jobs',case when p_revision is distinct from rev then items end,
-    'workers',roster,'online',connected,'present',connected);
+    'workers',case when p_revision is distinct from rev then roster end,'online',connected,'present',connected);
 end $$;
 revoke all on function helpaura_private.run_work(text,text,jsonb,bigint) from public,anon,authenticated;
 grant usage on schema helpaura_private to authenticated;
