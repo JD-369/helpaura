@@ -1,8 +1,18 @@
-# HelpAura 1.17
+# HelpAura 1.18
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
 
-## Changes in 1.17
+## Work and customer approval in 1.18
+
+1. The worker opens **Bookings** after accepting a booking or winning a quote. **Cancel** opens a confirmation with an optional reason. The worker can cancel for a full estimated refund until they confirm **Start journey**.
+2. The worker confirms departure, then taps **I’ve arrived** at the site. The customer sees a four-digit arrival code in the app and on the job card. Share it in person. Until verification, the customer can still cancel with the existing 75% travel deduction after departure. Verification locks cancellation.
+3. The worker enters the code and slides to start work. Both sides see elapsed time. A worker can have only one running timer. Sliding to finish freezes the duration and requests customer review. Time never changes the agreed price.
+4. The customer checks the work, chooses 1–5 stars and optionally adds a comment or photo. **Confirm completion** credits the agreed amount to the worker’s earnings once. **Not finished yet** keeps the job pending and leaves chat open. Reopen the review from the job card. This is an earnings record in the preview. No money moves.
+5. Upgrade both phones before testing. Existing completed jobs keep their credit. An existing journey continues with **I’ve arrived**. Signed-in job timestamps and status come from Supabase and survive app restarts. The one-phone and direct pairing demos are temporary. The role-code test supports text feedback only.
+
+For signed-in accounts, use separate customer and provider logins for a booking. The pilot accepts feedback only from the customer who owns that job. The server checks every step, hides the code from worker snapshots, and pauses verification for one minute after five wrong attempts. A review photo is available to the two participants. Prompts appear while the app is open or after reconnecting.
+
+## Profiles and pricing
 
 - Tap **View [worker name]** on a quote to open a half-screen profile. Review their introduction, services, availability, usual rate and quote. Closing the panel leaves the job open. **Confirm worker** accepts the quote.
 - A worker can add a photo during registration or in Edit profile and choose whether to show it to customers. Existing private photos stay private until shared. The fictional Divya Thomas uses the cleaning banner photo.
@@ -16,18 +26,18 @@ HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs i
 - Choose **Take photo → Allow camera** and grant the device permission when prompted. Choose **Not now** to keep using files. The app closes camera streams when leaving the view.
 - Select a government ID type to reveal **Attach file** and **Take photo** within the field. Changing the type clears a pending file. Police clearance and course certificates remain optional.
 - **Profile → Remove from this device** asks customers and workers to type `remove`. This clears the saved sign-in, both local profiles for that login and their documents on this device. Your HelpAura account, membership, worker listing, requests, bookings, chats and attachments stay on the server. You can sign back in. Providers must register again on this device. The one-phone test only ends its temporary session.
-- Use the Gradle option `-PupdateLocalPreview` for a local 1.14, 1.15 or 1.16 upgrade signed with the original key. The separate CI build uses `-PparallelInstall`.
+- Use the Gradle option `-PupdateLocalPreview` for a local 1.14, 1.15, 1.16 or 1.17 upgrade signed with the original key. The separate CI build uses `-PparallelInstall`.
 
 
 - Posting an emergency opens **My emergencies** with the new request, delivery status and live quotes. Switching tabs preserves the form, attachments and scroll position.
 - Take an issue photo with the camera or choose one from Gallery. Signed-in users and one-phone testers can add a photo and a voice note to requests and direct bookings, then send voice notes in accepted job chats. The role-code test is still text only.
 - First-time providers complete personal details, document verification, work details and weekly availability. Choose one or more services, an optional rate and one time range for the selected days. Government ID is required. PCC and course certificates are optional. **Use fictional test files only.** Documents and registration completion stay on this device and files are unverified. A fresh installation requires registration again.
 - Both profiles have a **Dark mode** switch. The theme applies to the whole installation.
-- The CI APK installs separately as `app.helpaura.preview.v117`. Choose HelpAura 1.17 when opening a sign-in link. Sign in once on the new installation. The app stores a rotating refresh credential in IndexedDB, keeps access tokens in memory, and renews on expiry or restart. A revoked session requires login. If reopening offline, reconnect to resume. Log out before sharing a device.
+- The CI APK installs separately as `app.helpaura.preview.v118`. Choose HelpAura 1.18 when opening a sign-in link. Sign in once on the new installation. The app stores a rotating refresh credential in IndexedDB, keeps access tokens in memory, and renews on expiry or restart. A revoked session requires login. If reopening offline, reconnect to resume. Log out before sharing a device.
 
 ## Shared pilot jobs
 
-Install HelpAura 1.17 on both phones and select this version if Android asks where to open the sign-in link. Sign in with approved accounts as customer and provider. No pair codes are needed. Switch the worker online and keep both apps visible. Check for **Connected · Worker online** on the customer phone, then submit a new request. The worker receives normal requests and emergency alerts on Home. Alert status, quotes, confirmation, text chat, journey and completion sync across phones. Regular posts stay under Post → My requests. Use Emergency → Post emergency to send an urgent request and Emergency → My emergencies to see open quotes, select a worker or track the job. The badge counts available emergency quotes. Direct bookings use the worker’s published rate or the customer’s offer if no rate is listed.
+Install HelpAura 1.18 on both phones and select this version if Android asks where to open the sign-in link. Sign in with approved accounts as customer and provider. No pair codes are needed. Switch the worker online and keep both apps visible. Check for **Connected · Worker online** on the customer phone, then submit a new request. The worker receives normal requests and emergency alerts on Home. Alert status, quotes, confirmation, text chat, journey and completion sync across phones. Regular posts stay under Post → My requests. Use Emergency → Post emergency to send an urgent request and Emergency → My emergencies to see open quotes, select a worker or track the job. The badge counts available emergency quotes. Direct bookings use the worker’s published rate or the customer’s offer if no rate is listed.
 
 Apply `supabase/work.sql` for a new project or rerun it to upgrade an earlier pilot in place. In a private SQL session, insert each approved lowercase email into `helpaura_private.pilot_members(email)`. Set enabled to false to revoke pilot access. The server checks confirmed email and auth.uid() for every request. It exposes no raw table reads, emails, phone fields or auth IDs to participants. Pilot customers see provider display names, shared portraits, categories, city, introduction, hours, rate and online state. Job posts may include photos and recordings. Keep private details out of these fields. Use fictional details, including in descriptions. Unassigned posts are visible to all pilot providers across trades. Direct requests go only to the chosen worker. Workers see only their own quotes. Addresses and job chat require acceptance. The same approved account can test both roles. Local jobs and old pair rooms are separate.
 
@@ -35,7 +45,7 @@ Foreground refresh runs every two seconds. Emergency popups are per worker for u
 
 ## Continue with Google
 
-Install 1.17, select a role and tap **Continue with Google**. Use the phone’s browser to select a Google account and return to HelpAura. The current Google project is in testing mode. Manage testers in Google Auth Platform → Audience. Google login does not need a Supabase organization role, SMS, or a link in your inbox.
+Install 1.18, select a role and tap **Continue with Google**. Use the phone’s browser to select a Google account and return to HelpAura. The current Google project is in testing mode. Manage testers in Google Auth Platform → Audience. Google login does not need a Supabase organization role, SMS, or a link in your inbox.
 
 Use a web application OAuth client with the Supabase project’s exact HTTPS /auth/v1/callback URL. Configure its client ID and secret solely in the Supabase Google provider. Register `in.helpaura.mobile://auth/finish` as an allowed redirect. The older 1.9 and 1.10 callbacks remain separate. Android holds a pending callback privately until the web app handles it or five minutes pass. Launch, resume and focus all check for it. The APK opens a browser restricted to the configured Supabase authorization endpoint. Capacitor uses its Browser plugin. Only a random PKCE challenge leaves the device at launch. The verifier expires after ten minutes. The app exchanges the returned code for the signed-in Supabase identity and checks for a confirmed Google email. Local role selection gives no database privileges.
 
@@ -43,17 +53,17 @@ Test the connected build with `node build.mjs --email-links`, `node tests/google
 
 ## Email sign-in on mobile
 
-The 1.17 Android test APK uses the Supabase team email sender. Select a role, enter a project team email address, then open the newest sign-in or confirmation link on the same phone. Select HelpAura if prompted. SMS and numeric OTP are hidden in this build. The separate **Connect to Supabase** action starts the temporary two-device test using a role code. Email login alone does not connect that test.
+The 1.18 Android test APK uses the Supabase team email sender. Select a role, enter a project team email address, then open the newest sign-in or confirmation link on the same phone. Select HelpAura if prompted. SMS and numeric OTP are hidden in this build. The separate **Connect to Supabase** action starts the temporary two-device test using a role code. Email login alone does not connect that test.
 
 The mobile build uses `node build.mjs --email-links`. The default project is the public client configuration in src/cloud.ts. Override both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY together for another project. Allow the exact redirect `in.helpaura.mobile://auth/finish` in Authentication → URL Configuration and enable email signups, confirmation and magic links. No private credentials belong in a client build. The local browser demo remains available with `node build.mjs` without environment variables.
 
-The app generates a PKCE verifier on the requesting device and holds it locally for the pending link. A new attempt replaces it. It is discarded after sign-in or cancellation and rejected after one hour. The app only accepts a matching Supabase identity. Earlier APKs register the same return link. Choose HelpAura 1.17 when prompted.
+The app generates a PKCE verifier on the requesting device and holds it locally for the pending link. A new attempt replaces it. It is discarded after sign-in or cancellation and rejected after one hour. The app only accepts a matching Supabase identity. Earlier APKs register the same return link. Choose HelpAura 1.18 when prompted.
 
 ## Supabase database test on separate networks
 
 1. In a dedicated Supabase test project, open **SQL Editor → New query** and run [supabase/helpaura.sql](supabase/helpaura.sql). Save the returned customer and worker codes privately. Each run issues a separate pair valid for seven days. Reuse the two codes from the same row. They are bearer credentials and are never needed in chat or GitHub.
-2. The 1.17 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
-3. Install the 1.17 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under Test emergency alerts, and enter the corresponding role code. The app remembers only the URL and publishable key.
+2. The 1.18 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
+3. Install the 1.18 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under Test emergency alerts, and enter the corresponding role code. The app remembers only the URL and publishable key.
 4. Switch the worker online. On the customer device tap **Emergency → Fill sample emergency → Send emergency request**. Tap the worker popup, send a quote and select it under **Emergency → My emergencies**. Reconnect using the same codes to see the stored jobs.
 
 This private test connects one customer to one worker. All provider listings route to that test worker. A server-side PostgreSQL function handles posted jobs, direct bookings, quotes, status changes, cancellation estimates, receipts, text chat after acceptance and earnings from completed work. It checks the role code on each operation and locks the test row while changing state. The app polls every 2.5 seconds while visible. Other app modes are separate. The test uses fictional data only. Job descriptions, addresses and messages are visible to the other tester. Profile edits are temporary. Attachments, live calls, payments, production identity and background push are outside this test.
@@ -78,7 +88,7 @@ If the invite fails, use **Use manual pairing instead** on both phones. Browsers
 
 ## Provider workspace in 1.5
 
-Use Skip → I provide a service → Try the provider demo. The demo starts online. New registered providers start offline. The switch on Home or Requests controls access to job details, quotes, travel, completion, chat and calls. Offline cards are grey and show only summaries. Bookings separates active and previous work. Earnings totals completed job amounts and includes sample rows for demo users.
+Use Skip → I provide a service → Try the provider demo. The demo starts online. New registered providers start offline. The switch on Home or Requests controls access to job details, quotes, travel, completion, chat and calls. Offline cards are grey and show only summaries. Bookings separates active and previous work. Earnings totals customer-confirmed job amounts and includes sample rows for demo users.
 
 Online providers receive a ten-second foreground alert for eligible customer emergencies posted in the last 30 minutes, subject to earlier expiry. Tap it to open the request. The alert uses a repeating two-tone Web Audio signal and supported device vibration. Audio can require a tap after opening the app. Use a paired session or two tabs for a live demonstration. No background push or hosted dispatch is configured.
 
@@ -91,7 +101,7 @@ Profile → Edit accepts a photo, contact details, an introduction and sample go
 - Choose **Email** or **Phone** for a single one-time code. Delivery is off until a project is connected. Use **Try the customer demo**, **Try the provider demo** or **Use a local password** in the offline build.
 - The GitHub Actions APK installs separately as `app.helpaura.preview.v14`. It starts with empty storage and leaves earlier installations untouched.
 
-## Optional numeric OTP build (separate from the 1.17 mobile build)
+## Optional numeric OTP build (separate from the 1.18 mobile build)
 
 1. In Supabase Auth, enable [email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless) and put the numeric code `{{ .Token }}` in both the Magic Link and Confirm signup email templates. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) to reach users outside the project team.
 2. Enable [phone login](https://supabase.com/docs/guides/auth/phone-login) and configure an SMS provider in Supabase. Keep sender credentials there. Allow signups for first-time users and configure rate limits before opening delivery to the public.
@@ -122,8 +132,8 @@ Run `node build.mjs` with Node 24.12 or later. Open `www/index.html` in a recent
 2. Open **Profile → Edit** to change the name, phone, email, city and default address. The sign-in ID stays the same. Sample providers are in Kochi. The PCC badge uses a sample certificate flag only.
 3. Book an available provider or open **Post**. Choose start and end dates and times. Select hourly, daily or monthly pricing for a posted job. Hourly charges include overnight hours and round to the nearest paise. A 36-hour job at ₹350 per hour totals ₹12,600.
 4. Add a photo or record up to 60 seconds of audio. You can review and remove either before submitting. For **Emergency**, the expiry is 1–60 minutes from posting, defaulting to 60. Open requests expire automatically while active or on the next launch. Emergencies with a selected quote remain in My emergencies.
-5. Switch roles through **Profile → Log out → confirm Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept a direct booking, or have the customer choose your quote, to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. **Mark complete** closes the job.
-6. Customers can cancel active work from **Bookings**, **My requests** or **My emergencies** with a required reason. Before travel, the estimated refund is 100%. After travel starts, 75% is deducted and 25% is refundable. If travel starts during confirmation, review the updated estimate before proceeding. Previous bookings show the reason and amounts.
+5. Switch roles through **Profile → Log out → confirm Log out → I provide a service → Try the provider demo**. The demo provider can act for any listed worker. Registered providers see matching public requests. Accept a direct booking, or have the customer choose your quote, to enable **Chat & voice** and **Call in app**. **Start journey** changes the cancellation terms. On arrival, verify the customer’s code. Slide to start and finish, then have the customer rate and confirm the work.
+6. Until arrival verification, customers can cancel active work from **Bookings**, **My requests** or **My emergencies** with a required reason. Before travel, the estimated refund is 100%. After travel starts, 75% is deducted and 25% is refundable. If travel starts during confirmation, review the updated estimate before proceeding. Previous bookings show the reason and amounts.
 
 ## Test two-way audio
 

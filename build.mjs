@@ -13,7 +13,7 @@ const emailLinks=process.argv.includes('--email-links')
 const defaults=read('src/cloud.ts').match(/const testProject=\{origin:'([^']+)',key:'(sb_publishable_[A-Za-z0-9_-]+)'\}/)
 const authURL=origin||(emailLinks?defaults[1]:'')
 const authKey=key||(emailLinks?defaults[2]:'')
-const modules = ['data','icons','pricing','contact','location','model','otp','pair','cloud','views','motion','bookings','media','calls','urgent','app']
+const modules = ['data','icons','pricing','contact','location','model','journey','otp','pair','cloud','views','motion','bookings','media','calls','urgent','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
   // All internal imports are single-line named imports, without aliases.

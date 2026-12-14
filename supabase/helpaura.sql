@@ -39,6 +39,8 @@ declare
   price numeric;
   total numeric;
   fee numeric;
+  attempts integer;
+  verify_error text;
   items jsonb;
   changed boolean := false;
 begin
@@ -116,10 +118,41 @@ begin
       j:=j||'{"assigned":"provider"}'::jsonb;
     elsif worker and p_action='depart' and j ? 'assigned' and not (j ? 'departed') then
       j:=j||jsonb_build_object('departed',ts);
-    elsif worker and p_action='complete' and j ? 'departed' then
-      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'));
-    elsif not worker and p_action='cancel' and length(trim(p_payload->>'reason')) between 1 and 240
+    elsif worker and p_action='arrive' and j ? 'departed' and not (j ? 'arrivedAt') then
+      -- Keep the challenge on this job. Only the customer projection includes it.
+      j:=j||jsonb_build_object('arrivedAt',ts,'arrivalCode',
+        lpad((('x'||left(gen_random_uuid()::text,8))::bit(32)::bigint % 10000)::text,4,'0'));
+    elsif worker and p_action='verify' and j ? 'arrivalCode' and not (j ? 'verifiedAt') then
+      if (j->>'retryAt')::bigint>ts then verify_error:='locked';
+      elsif p_payload->>'code'=j->>'arrivalCode' then
+        j:=(j-'arrivalCode'-'attempts'-'retryAt')||jsonb_build_object('verifiedAt',ts);
+      else
+        attempts:=coalesce((j->>'attempts')::int,0)+1;
+        if attempts>=5 then
+          j:=(j-'attempts')||jsonb_build_object('retryAt',ts+60000);
+          verify_error:='locked';
+        else
+          j:=j||jsonb_build_object('attempts',attempts);
+          verify_error:='incorrect';
+        end if;
+      end if;
+    elsif worker and p_action='start_work' and j ? 'verifiedAt' and not (j ? 'workStartedAt') then
+      if exists(select 1 from helpaura_private.jobs where test_id=room.id and body ? 'workStartedAt'
+        and not (body ?| array['workEndedAt','completed','cancelled'])) then raise exception 'Work already running'; end if;
+      j:=j||jsonb_build_object('workStartedAt',ts);
+    elsif worker and p_action='finish_work' and j ? 'workStartedAt' and not (j ? 'workEndedAt') then
+      j:=j||jsonb_build_object('workEndedAt',greatest(ts,(j->>'workStartedAt')::bigint));
+    elsif not worker and p_action='review' and j ? 'workEndedAt'
+      and p_payload->>'rating' ~ '^[1-5]$' and length(coalesce(p_payload->>'comment',''))<=600 then
+      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'),
+        'review',jsonb_build_object('rating',(p_payload->>'rating')::int,'comment',trim(coalesce(p_payload->>'comment',''))));
+    elsif worker and p_action='worker_cancel' and j ? 'assigned' and not (j ? 'departed')
+      and length(trim(p_payload->>'reason')) between 1 and 240 then
+      j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',trim(p_payload->>'reason'),'at',ts,
+        'by','provider','deduction',0,'refund',j->'budget'));
+    elsif not worker and p_action='cancel' and not (j ? 'verifiedAt') and length(trim(p_payload->>'reason')) between 1 and 240
       and coalesce((j->>'departed')::bigint,0)=(p_payload->>'travel')::bigint then
+      j:=j-'arrivalCode'-'attempts'-'retryAt';
       total:=(j->>'budget')::numeric;
       fee:=case when j ? 'departed' then round(total*0.75,2) else 0 end;
       j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',p_payload->>'reason','at',ts,
@@ -136,11 +169,11 @@ begin
     update helpaura_private.tests set revision=revision+1 where id=room.id returning * into room;
   end if;
   if p_revision is distinct from room.revision then
-    select coalesce(jsonb_agg(body order by created_at desc),'[]'::jsonb) into items
+    select coalesce(jsonb_agg(case when worker then body-'arrivalCode'-'attempts'-'retryAt' else body-'attempts'-'retryAt' end order by created_at desc),'[]'::jsonb) into items
       from helpaura_private.jobs where test_id=room.id
         and (body ? 'assigned' or body ? 'cancelled' or coalesce((body->>'expiresAt')::bigint,ts+1)>ts);
   end if;
-  return jsonb_build_object('revision',room.revision,'jobs',items,'online',room.online,
+  return jsonb_build_object('verifyError',verify_error,'serverNow',ts,'revision',room.revision,'jobs',items,'online',room.online,
     'present',coalesce(room.last_seen>now()-interval '25 seconds',false));
 end $$;
 revoke all on function helpaura_private.run_test(uuid,text,text,jsonb,bigint) from public, authenticated, anon;

@@ -4,7 +4,9 @@ import { providers, categories } from './data.ts'
 import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
 type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role,sentPortrait?:string}
-type Snapshot={media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],rate?:number,unit?:string,portrait?:string,hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+let serverOffset=0
+export function workNow(){return Date.now()+(connection?serverOffset:0)}
+type Snapshot={verifyError?:string,serverNow?:number,media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],rate?:number,unit?:string,portrait?:string,hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 const examples=providers.slice()
 let syncNotice='',availableNow=false
 export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
@@ -58,6 +60,8 @@ async function cloudRequest(config:CloudConfig,action:string,payload:object,last
   }finally{clearTimeout(timeout)}
 }
 function applySnapshot(data:Snapshot){
+  if(data.serverNow)serverOffset=data.serverNow-Date.now()
+  if(data.verifyError)throw Error(data.verifyError==='locked'?'Too many attempts. Wait a minute before trying again.':'Incorrect code. Ask the customer to check the four digits.')
   if(sharedWork){
     const user=current()
     const changed=availableNow!==data.online||data.revision!==revision

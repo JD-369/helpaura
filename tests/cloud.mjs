@@ -1,3 +1,4 @@
+import {finishJob} from './journey.mjs'
 import {chromium} from 'playwright'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -37,7 +38,7 @@ assert.throws(()=>action('cancel',{travel:0,reason:'changed'}))
 assert.equal(action('cancel',{travel:departed,reason:'changed'}).jobs[0].cancelled.refund,3150)
 assert.throws(()=>work('complete'))
 console.log('PASS PostgreSQL role and pair isolation, schedule pricing, stale cancellation and refund')
-const browser=await chromium.launch()
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined})
 const html=readFileSync('www/index.html','utf8')
 const errors=[]
 const click=(page,act)=>page.locator('[data-act="'+act+'"]').first().click()
@@ -82,9 +83,7 @@ try{
   await click(c,'requests')
   await c.getByText('View Demo Provider').click();await submit(c,'choose')
   await click(p,'tab:bookings')
-  await p.getByText('Start journey').click()
-  await p.getByText('Mark complete').click()
-  await c.locator('.job').filter({hasText:'Burst pipe'}).getByText('Completed').waitFor()
+  await finishJob(c,p,'Burst pipe',false)
   assert.deepEqual(errors,[])
   console.log('PASS two browser sessions backed by PostgreSQL: alert, receipt, quote and completion')
 }finally{await browser.close()}

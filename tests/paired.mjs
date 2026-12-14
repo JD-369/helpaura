@@ -1,3 +1,4 @@
+import {finishJob} from './journey.mjs'
 import {communication} from './communication.mjs'
 import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
@@ -75,6 +76,7 @@ try{
   await urgent(p).getByText('Start journey').waitFor()
   await c.clock.setFixedTime(new Date(Date.now()+62000))
   await urgent(c).getByText('Chat & voice').waitFor()
+  await finishJob(c,p,'Blocked sink',true)
   assert.deepEqual(errors,[])
   for(const page of [c,p]){
     assert.equal(await page.evaluate(()=>localStorage.getItem('hepaura.v1').includes('Garden shed')),false)

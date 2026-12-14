@@ -1,4 +1,5 @@
-import { connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
+import { advanceJob, nextStep, elapsedWork, acknowledge, needsReview, stepNotice, type WorkerStep, type Review } from './journey.ts'
+import { workNow, connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced, spring, enterView } from './motion.ts'
 import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, forgetLogin, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
@@ -103,7 +104,7 @@ function flash(message:string){
 let dismissal:Animation|undefined
 function dismissSheet(){
   if(reduced()||!sheet.open)return closeSheet()
-  if(dismissal||sheet.querySelector('#remove-profile[data-pending]'))return
+  if(dismissal||sheet.querySelector('form[data-pending]'))return
   const y=sheet.style.transform||'none'
   dismissal=sheet.animate([{transform:y,opacity:1},{transform:'translateY('+(y==='none'?42:185)+'px)',opacity:0}],{duration:145,easing:'ease-in'})
   dismissal.onfinish=()=>closeSheet()
@@ -151,6 +152,7 @@ function render(preserve=false,message=''){
     root.querySelector('main')?.animate([{opacity:0.24,transform:'translateX('+(back?-18:18)+'px)'},{opacity:1,transform:'none'}],
       {duration:320,easing:spring})
   }
+  attachWorkSlides()
   bookingPager=mountPager(root,positions,switchEmergency)
   offers=mountOffers(root)
   refreshCodeTimer()
@@ -170,6 +172,7 @@ function render(preserve=false,message=''){
   if(!save())flash('Storage unavailable. Changes are temporary.')
   else if(message)flash(message)
   checkUrgent()
+  queueMicrotask(promptCustomer)
 }
 function modal(name:string){
   if(emailLinks&&['cloud','pair','manual-pair'].includes(name)){
@@ -214,6 +217,9 @@ function showStart(user?:Account){
   postDraft=undefined
   draftScroll=listScroll=0
   endCall()
+  clearTimeout(hideToast)
+  toast.textContent=''
+  shownMilestones.clear()
   db.session=user?.id||''
   migrate()
   const register=user?.role==='provider'&&!paired&&user.id!=='provider'&&!user.registered
@@ -244,6 +250,131 @@ function back(){
   render()
   return true
 }
+const shownMilestones=new Set<string>()
+function promptCustomer(){
+  const u=current()
+  if(!u||u.role!=='customer'||document.hidden||ui.modal||document.querySelector('dialog[open],form[data-pending],.camera-view:not([hidden]),[data-busy]'))return
+  for(const j of db.jobs){
+    if(j.owner!==u.id||archived(j))continue
+    const name=needsReview(j)?'review':j.arrivalCode?'arrival':''
+    const key=name+':'+j.id
+    if(!name||shownMilestones.has(key))continue
+    shownMilestones.add(key)
+    ui.target=j.id
+    modal(name)
+    break
+  }
+}
+const busyJobs=new Set<string>()
+async function workerStep(j:Job,step:WorkerStep,code=''){
+  const u=current()
+  if(u.role!=='provider'||!u.online||j.assigned!==u.id||nextStep(j)!==step||busyJobs.has(j.id))
+    throw Error('Check the latest booking status and try again.')
+  if(step==='start_work'&&db.jobs.some(x=>x.assigned===u.id&&nextStep(x)==='finish_work'))
+    throw Error('Finish the active job before starting another.')
+  busyJobs.add(j.id)
+  try{
+    if(inCloud())await cloudAction(step,{id:j.id,...(step==='verify'?{code}:{})})
+    else if(paired&&!solo&&step==='verify'){
+      // In the private two-device demo the customer phone validates the challenge.
+      sendPair('verify',j.id,code)
+      sheet.querySelector('.error')!.textContent='Checking with customer…'
+      return
+    }else{
+      try{advanceJob(j,step,code,!paired||solo)}
+      catch(e){save();throw e}
+      sendPair(step,j.id,step==='start_work'?j.workStartedAt:step==='finish_work'?j.workEndedAt:null)
+      const owner=db.users.find(a=>a.id===j.owner)
+      if(owner)notify(owner,stepNotice[step],j.title)
+    }
+    if(current()!==u)return
+    render(true,stepNotice[step])
+    if(step==='arrive'){
+      ui.target=j.id
+      modal('verify')
+    }
+  }finally{busyJobs.delete(j.id)}
+}
+async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
+  const j=getJob(),u=current()
+  if(!j||archived(j)||expired(j))throw Error('This job is no longer active.')
+  if(form.id==='start-journey')return workerStep(j,'depart')
+  if(form.id==='verify-arrival')return workerStep(j,'verify',value('arrival'))
+  if(form.id==='worker-cancel'){
+    if(!u.online||u.role!=='provider'||j.assigned!==u.id||nextStep(j)!=='depart')throw Error('Cancellation is no longer available.')
+    const reason=value('reason')||'Cancelled by the worker'
+    if(inCloud())await cloudAction('worker_cancel',{id:j.id,reason})
+    else{
+      if(!cancelJob(j,reason))throw Error('This booking changed.')
+      sendPair('worker_cancel',j.id,reason)
+    }
+    return render(true,'Job cancelled')
+  }
+  if(j.owner!==u.id||!needsReview(j))throw Error('Only the customer can confirm finished work.')
+  const rating=Number(value('rating')),comment=value('comment')
+  if(!Number.isInteger(rating)||rating<1||rating>5)throw Error('Select a star rating first.')
+  const files=inCloud()?await sharedDraft(form):await persistDraft(form)
+  if(!form.isConnected||getJob()?.id!==j.id||current()!==u)return
+  const review={rating,comment,photo:files.photo}
+  if(inCloud())await cloudAction('review',{id:j.id,...review})
+  else{
+    acknowledge(getJob()!,review)
+    sendPair('review',j.id,review)
+    const worker=db.users.find(a=>a.id===j.assigned)
+    if(worker)notify(worker,'Work confirmed',j.title+' · '+formatPrice(j.budget))
+  }
+  closeSheet()
+  save()
+  updateSession()
+  flash('Completion confirmed · Thank you')
+}
+
+// The thumb must travel from the left edge. A tap on the track cannot end a job.
+function attachWorkSlides(){
+  for(const input of root.querySelectorAll<HTMLInputElement>('input[data-work]')){
+    const track=input.parentElement!
+    let pointer:number|undefined
+    function progress(n:number){
+      input.value=String(Math.max(0,Math.min(100,n)))
+      track.style.setProperty('--slide',String(Number(input.value)/100))
+    }
+    async function commit(){
+      const j=db.jobs.find(x=>x.id===input.dataset.id)
+      if(input.disabled||!j||Number(input.value)<95)return progress(0)
+      input.disabled=true
+      progress(100)
+      try{await workerStep(j,input.dataset.work as WorkerStep)}
+      catch(e){flash((e as Error).message);progress(0);input.disabled=false}
+    }
+    input.addEventListener('pointerdown',e=>{
+      if(!e.isPrimary||e.button!==0)return
+      e.preventDefault()
+      if(e.clientX-input.getBoundingClientRect().left>58)return
+      input.setPointerCapture(e.pointerId)
+      pointer=e.pointerId
+      track.classList.add('moving')
+    })
+    input.addEventListener('pointermove',e=>{
+      if(pointer!==e.pointerId)return
+      const rect=input.getBoundingClientRect()
+      progress((e.clientX-rect.left-29)*100/(rect.width-58))
+    })
+    input.addEventListener('pointerup',e=>{
+      if(pointer!==e.pointerId)return
+      pointer=undefined
+      track.classList.remove('moving')
+      void commit()
+    })
+    input.addEventListener('lostpointercapture',()=>{
+      if(pointer===undefined)return
+      pointer=undefined
+      track.classList.remove('moving')
+      progress(0)
+    })
+    input.addEventListener('input',()=>progress(Number(input.value)))
+    input.addEventListener('change',()=>{if(pointer===undefined&&Number(input.value)===100)void commit()})
+  }
+}
 async function runWorkerAction(cmd:string,id:string,button:HTMLElement){
   if(button.dataset.pending)return
   button.dataset.pending='yes'
@@ -252,7 +383,7 @@ async function runWorkerAction(cmd:string,id:string,button:HTMLElement){
   try{
     await cloudAction(cmd==='online'?'presence':cmd,cmd==='online'?{online}:{id})
     if(cmd==='accept'){ui.page='bookings';ui.past=false}
-    render(cmd==='online',cmd==='complete'?'Job completed':'')
+    render(cmd==='online')
   }catch(e){flash((e as Error).message)}
   finally{delete button.dataset.pending}
 }
@@ -260,7 +391,7 @@ function handle(action:string,el:HTMLElement){
   if(finishingLogin)return
   const [cmd,value]=action.split(':')
   const u=current()
-  if(inCloud()&&['online','depart','accept','complete'].includes(cmd))return runWorkerAction(cmd,value,el)
+  if(inCloud()&&['online','accept'].includes(cmd))return runWorkerAction(cmd,value,el)
   switch(cmd){
     case 'restore':return resumeSession()
     case 'forget-session':start();return
@@ -311,6 +442,7 @@ function handle(action:string,el:HTMLElement){
       if(next==='provider')enableChime()
       postDraft=undefined
       start(db.users.find(user=>user.role===next)!)
+      if(next==='provider'&&db.jobs.some(j=>j.assigned===db.session&&!archived(j))){ui.page='bookings';render()}
       if(next==='customer'){
         const latest=db.jobs.find(j=>!j.providerId&&!expired(j))
         if(latest)requestTab(true,latest.urgent?'emergency':'post')
@@ -353,9 +485,21 @@ function handle(action:string,el:HTMLElement){
       else u.favorites.push(ui.provider)
       return render(true)
     case 'current':case 'past':return bookingPager?.select(cmd==='past')
+    case 'worker-cancel':case 'depart':case 'arrive':case 'verify':case 'review':{
+      const job=db.jobs.find(x=>x.id===value)
+      if(!job||archived(job))return render(true,'Job status changed')
+      ui.target=job.id
+      if(cmd==='review'){
+        if(job.owner===u.id&&needsReview(job))modal('review')
+        return
+      }
+      if(job.assigned!==u.id||!u.online||nextStep(job)!==(cmd==='worker-cancel'?'depart':cmd))return
+      if(cmd==='arrive')return void workerStep(job,'arrive').catch(e=>flash(e.message))
+      return modal(cmd)
+    }
     case 'cancel':{
       const j=db.jobs.find(x=>x.id===value)
-      if(!j||j.owner!==u.id||archived(j)||expired(j))return render(true)
+      if(!j||j.owner!==u.id||archived(j)||j.verifiedAt||expired(j))return render(true)
       ui.target=value
       return modal('cancel')
     }
@@ -415,25 +559,16 @@ function handle(action:string,el:HTMLElement){
       root.querySelector<HTMLElement>('.availability,.offline-note')?.focus({preventScroll:true})
       return
     }
-    case 'accept':case 'depart':case 'complete':{
-      if(u.role!=='provider'||!u.online)return
+    case 'accept':{
       const job=db.jobs.find(j=>j.id===value)
-      if(!job||archived(job)||expired(job))return render(true,'Request no longer available')
-      if(cmd==='accept'){
-        if(!canAccept(job,u)||!u.online||canQuote(job))return
-        job.assigned=u.id
-        ui.page='bookings';ui.past=false
-      }else{
-        if(job.assigned!==u.id)return
-        if(cmd==='depart'&&!job.departed)job.departed=Date.now()
-        else if(cmd==='complete'&&job.departed){job.completed=today();job.completedAt=Date.now()}
-        else return
-      }
-      sendPair(cmd,job.id)
+      if(!job||!canAccept(job,u)||!u.online||canQuote(job))return
+      if(job.owner==='sample')job.owner='customer'
+      job.assigned=u.id
+      ui.page='bookings';ui.past=false
+      sendPair('accept',job.id)
       const owner=db.users.find(a=>a.id===job.owner)
-      const title=job.completed?'Job completed':job.departed?'Journey started':'Job accepted'
-      if(owner)notify(owner,title,u.name+' · '+job.title)
-      return render(false,title)
+      if(owner)notify(owner,'Job accepted',u.name+' · '+job.title)
+      return render(false,'Job accepted')
     }
     default:return
   }
@@ -639,6 +774,15 @@ document.addEventListener('submit',async e=>{
   }
   if(form.dataset.pending)return
   if(mediaPending(form))return error('Finish recording or preparing the photo first.')
+  if(['start-journey','verify-arrival','worker-cancel','review-work'].includes(form.id)){
+    const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
+    form.dataset.pending='yes'
+    submit.disabled=true
+    try{await submitMilestone(form,value)}
+    catch(e){error((e as Error).message)}
+    finally{delete form.dataset.pending;submit.disabled=false}
+    return
+  }
   if(form.id==='request-code'||form.id==='verify-code')return submitCode(form)
   if(form.id==='cloud-login'||(inCloud()&&['book','post','thread','bid','choose','cancel-job'].includes(form.id))){
     const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
@@ -767,7 +911,7 @@ document.addEventListener('submit',async e=>{
   }
   if(form.id==='cancel-job'){
     const j=getJob()
-    if(!j||archived(j)||expired(j))return render(true,'This booking is no longer active.')
+    if(!j||archived(j)||j.verifiedAt||expired(j))return render(true,'Cancellation is no longer available.')
     if(String(j.departed||0)!==value('travel')){
       modal('cancel')
       sheet.querySelector<HTMLTextAreaElement>('textarea')!.value=value('reason')
@@ -896,6 +1040,10 @@ function pruneExpired(){
   return true
 }
 function updateClock(){
+  for(const el of root.querySelectorAll<HTMLElement>('[data-elapsed]')){
+    const j=db.jobs.find(x=>x.id===el.dataset.elapsed)
+    if(j&&!j.workEndedAt)el.textContent=elapsedWork(j,workNow())
+  }
   for(const el of root.querySelectorAll<HTMLElement>('[data-expiry]')){
     const sec=Math.max(0,Math.ceil((Number(el.dataset.expiry)-Date.now())/1000))
     el.textContent='Expires in '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
@@ -908,6 +1056,7 @@ function checkExpiry(){
     if(root.querySelector('[data-expiry]')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted))render(true,'Emergency post expired')
   }
   updateClock()
+  promptCustomer()
 }
 window.setInterval(()=>{checkExpiry();if(challenge)refreshCodeTimer()},1000)
 document.addEventListener('visibilitychange',checkExpiry)
@@ -1003,6 +1152,15 @@ window.addEventListener('storage',e=>{
 })
 function updateSession(){
   validateCall()
+  const active=getJob()
+  // A second device may have already advanced the job while a dialog was open.
+  const obsolete=ui.modal==='arrival'?!active?.arrivalCode:
+    ui.modal==='review'?!active||!needsReview(active):
+    ui.modal==='cancel'?!active||archived(active)||active.verifiedAt:
+    ui.modal==='verify'?!active||nextStep(active)!=='verify':
+    ['depart','worker-cancel'].includes(ui.modal)&&(!active||nextStep(active)!=='depart')
+  if(obsolete)closeSheet()
+  queueMicrotask(promptCustomer)
   if(!current()){
     if(!['intro','login'].includes(ui.page))start()
     return
@@ -1021,7 +1179,7 @@ function updateSession(){
     messages.scrollTop=messages.scrollHeight
     return
   }
-  if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread'].includes(ui.modal))return render(true)
+  if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread','depart','worker-cancel','verify'].includes(ui.modal))return render(true)
   if(!ui.modal&&ui.page==='emergency')return updateEmergencies()
   if(ui.modal||root.querySelector('form'))return
   if(sharedWork&&ui.page==='detail'&&!selected())ui.page='home'
@@ -1160,10 +1318,31 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       ui.page='bookings';ui.past=false
     }
     else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned)job.assigned='provider'
-    else if(kind==='depart'&&!pro&&job.assigned&&!job.departed)job.departed=Date.now()
-    else if(kind==='complete'&&!pro&&job.departed){job.completed=today();job.completedAt=Date.now()}
-    else if(kind==='cancel'&&pro&&clean(data)){
+    else if(kind==='worker_cancel'&&!pro&&nextStep(job)==='depart'&&clean(data)){
+      job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,false)}
+    }else if(kind==='cancel'&&pro&&!job.verifiedAt&&clean(data)){
       job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,!!job.departed)}
+    }else if(!pro&&kind===nextStep(job)){
+      const step=kind as WorkerStep
+      try{
+        const at=(step==='start_work'||step==='finish_work')&&typeof data==='number'&&Number.isSafeInteger(data)?data:Date.now()
+        advanceJob(job,step,clean(data,4),true,at)
+        if(step==='verify')sendPair('verified',id)
+      }catch(e){
+        if(step==='verify')sendPair('wrong_code',id,(e as Error).message)
+        return
+      }
+    }else if(pro&&nextStep(job)==='verify'&&kind==='verified'){
+      job.verifiedAt=Date.now()
+      flash(stepNotice.verify)
+    }else if(pro&&nextStep(job)==='verify'&&kind==='wrong_code'){
+      if(ui.modal==='verify'&&ui.target===id)sheet.querySelector('.error')!.textContent=clean(data,120)
+      return
+    }else if(pro&&kind==='review'&&needsReview(job)){
+      const r=data as Review
+      if(!r||!Number.isInteger(r.rating)||r.rating<1||r.rating>5)return
+      acknowledge(job,{rating:r.rating,comment:clean(r.comment),photo:mediaId(r.photo)})
+      notify(user,'Work confirmed',job.title+' · '+formatPrice(job.budget))
     }else if(kind==='message'&&canContact(job)){
       const m=data as {text:string,voice?:string}
       const sender=pro?'customer':'provider', text=clean(m.text)
@@ -1173,7 +1352,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       void receiveSignal(data as Signal)
       return
     }else return
-    if(!pro&&kind!=='message')notify(user,job.completed?'Job completed':job.departed?'Journey started':'Job accepted',job.title)
+    if(!pro&&kind!=='message')notify(user,job.cancelled?'Job cancelled':stepNotice[kind as WorkerStep]||'Job accepted',job.title)
   }
   updateSession()
 }

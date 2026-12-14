@@ -1,3 +1,4 @@
+import {finishJob} from './journey.mjs'
 import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
@@ -48,7 +49,7 @@ try{
   await single.locator('#choose button[type=submit]').click()
   await tap(single,'swap')
   await tap(single,'tab:bookings')
-  await single.getByText('Start journey').waitFor()
+  await finishJob(single,single,'Burst pipe',true)
   assert.ok(!await single.evaluate(()=>JSON.stringify(localStorage).includes('Burst pipe under the sink')))
   await single.close()
   console.log('PASS one phone post, alert, quote, confirmation and isolated storage')

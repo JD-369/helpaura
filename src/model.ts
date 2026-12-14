@@ -1,8 +1,9 @@
+import { type Journey } from './journey.ts'
 import { bookings, notifications, locations, providers, type Booking } from './data.ts'
 import { rateTotal, type RateUnit, refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
 export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
-export type Job = {
+export type Job = Journey & {
   delivery?:'received'|'shown'|'opened', postedAt?:number, completedAt?:number, quotes?:Bid[],selectedQuote?:string,
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
@@ -138,10 +139,13 @@ export function selectBid(job:Job,id:string){
   return true
 }
 export function cancelJob(j:Job,reason:string){
-  if(j.owner!==db.session||archived(j)||expired(j)||!reason.trim())return false
+  if(archived(j)||expired(j)||!reason.trim()||j.verifiedAt)return false
+  const byWorker=j.assigned===db.session&&current().role==='provider'
+  if(byWorker?!!j.departed:j.owner!==db.session)return false
+  delete j.arrivalCode
   j.cancelled={reason:reason.trim(),at:Date.now(),...refundFor(j.budget,!!j.departed)}
-  const provider=db.users.find(a=>a.id===j.assigned)
-  if(provider)notify(provider,'Cancelled',j.title+' · '+reason)
+  const other=db.users.find(a=>a.id===(byWorker?j.owner:j.assigned))
+  if(other)notify(other,'Cancelled',j.title+' · '+reason)
   return true
 }
 export const current=()=>db.users.find(u=>u.id===db.session)!
@@ -160,6 +164,8 @@ export function removeDeviceProfile(u:Account){
     if(j.quotes)j.quotes=j.quotes.filter(q=>q.provider!==u.id)
     if(j.assigned===u.id&&!j.cancelled){
       delete j.selectedQuote;delete j.assigned;delete j.departed;delete j.started;delete j.messages
+      delete j.arrivedAt;delete j.arrivalCode;delete j.attempts;delete j.retryAt
+      delete j.verifiedAt;delete j.workStartedAt;delete j.workEndedAt
     }
   }
   db.session=''
@@ -186,7 +192,10 @@ export async function derive(password:string,salt:string){
 export function jobStatus(job:Job){
   if(job.cancelled)return 'Cancelled'
   if(job.completed)return 'Completed'
-  if(job.started)return 'In progress'
+  if(job.workEndedAt)return 'Awaiting review'
+  if(job.workStartedAt)return 'In progress'
+  if(job.verifiedAt)return 'Verified'
+  if(job.arrivedAt)return 'At site'
   if(job.departed)return 'On the way'
   if(job.assigned)return 'Accepted'
   return job.providerId?'Pending':job.quotes?.length?'Quoted':'Open'

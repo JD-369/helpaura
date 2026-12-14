@@ -1,3 +1,4 @@
+import {finishJob} from './journey.mjs'
 import {registerProvider} from './registration.mjs'
 import {chromium} from 'playwright'
 import {readFileSync} from 'node:fs'
@@ -65,6 +66,51 @@ worker('message',{id:direct.id,text:'',voice})
 const chatFile=customer().jobs[0].messages[1].voice
 assert.equal(customer('media',{file:chatFile}).media,voice)
 assert.throws(()=>second('media',{file:chatFile}))
+// An accepted quote and a direct booking both use the exact same server-side rules.
+const mine=(result,key)=>result.jobs.find(j=>j.id===key)
+assert.throws(()=>worker('finish_work',{id}))
+assert.throws(()=>worker('start_work',{id}))
+assert.throws(()=>customer('review',{id,rating:5}))
+assert.throws(()=>second('worker_cancel',{id,reason:'Someone else'}))
+const cancelled=mine(worker('worker_cancel',{id,reason:'Unavailable'}),id)
+assert.equal(cancelled.cancelled.refund,11760)
+assert.equal(cancelled.cancelled.deduction,0)
+assert.throws(()=>worker('depart',{id}))
+const trip={id:direct.id}
+const travel=mine(worker('depart',trip),direct.id).departed
+assert.throws(()=>worker('worker_cancel',{...trip,reason:'Too late'}))
+assert.throws(()=>worker('complete',trip))
+assert.throws(()=>worker('start_work',trip))
+const arrival=mine(worker('arrive',trip),direct.id)
+assert.ok(arrival.arrivedAt)
+assert.ok(!('arrivalCode' in arrival))
+const code=mine(customer(),direct.id).arrivalCode
+assert.match(code,/^[0-9]{4}$/)
+assert.throws(()=>second('verify',{...trip,code}))
+assert.throws(()=>customer('verify',{...trip,code}))
+assert.equal(worker('verify',{...trip,code:code==='0000'?'9999':'0000'}).verifyError,'incorrect')
+assert.throws(()=>worker('start_work',trip))
+worker('verify',{...trip,code})
+assert.equal(mine(customer(),direct.id).arrivalCode,undefined)
+assert.throws(()=>worker('verify',{...trip,code}))
+assert.throws(()=>customer('cancel',{...trip,reason:'Late',travel}))
+assert.throws(()=>worker('finish_work',trip))
+const started=mine(worker('start_work',trip),direct.id)
+assert.throws(()=>worker('start_work',trip))
+assert.throws(()=>customer('review',{...trip,rating:4}))
+const pending=mine(worker('finish_work',trip),direct.id)
+assert.ok(!pending.completed&&!pending.completedAt&&pending.workEndedAt>=started.workStartedAt)
+assert.throws(()=>worker('finish_work',trip))
+assert.throws(()=>worker('review',{...trip,rating:4}))
+for(const rating of [undefined,0,6,1.2])assert.throws(()=>customer('review',{...trip,rating}))
+const approved=mine(customer('review',{...trip,rating:4,comment:'Done',photo}),direct.id)
+assert.equal(approved.budget,8400)
+assert.equal(approved.review.rating,4)
+assert.ok(approved.completed&&approved.completedAt)
+assert.equal(worker('media',{file:approved.review.photo}).media,photo)
+assert.throws(()=>second('media',{file:approved.review.photo}))
+assert.throws(()=>customer('review',{...trip,rating:5}))
+console.log('PASS participant-only arrival, no early credit, single customer approval, locked cancellations and private feedback')
 worker('presence',{online:false})
 second('presence',{online:false})
 console.log('PASS signed-in isolation, multi-worker quotes, offline gating, direct booking and chat')
@@ -97,7 +143,7 @@ async function open(role,n){
       if(action!=='sync')attempts.push(action||req.url())
       return route.abort()
     }
-    if(req.url()===origin+'/auth/v1/token?grant_type=pkce')return route.fulfill({headers,json:{
+    if(['pkce','refresh_token'].some(grant=>req.url()===origin+'/auth/v1/token?grant_type='+grant))return route.fulfill({headers,json:{
       access_token:'simulated-'+n,refresh_token:'fixture-'+n,expires_in:3600,user:{email:'test'+n+'@example.org',id:user(n),
       email_confirmed_at:'2026-01-01',identities:[{provider:'google'}]}}})
     if(req.url()!==origin+'/rest/v1/rpc/helpaura_work')return route.abort()
@@ -182,9 +228,13 @@ try{
   assert.equal(await c.locator('[data-quote-count]:visible').count(),0)
   assert.equal(second().jobs.some(j=>j.id===urgent.id),false)
   await click(p,'tab:bookings')
-  await p.locator('.job').filter({hasText:'Burst pipe'}).getByText('Start journey').click()
-  await p.getByText('Mark complete').click()
-  await c.locator('.job').filter({hasText:'Burst pipe'}).getByText('Completed').waitFor()
+  await finishJob(c,p,'Burst pipe',true)
+  const confirmed=customer().jobs.find(j=>j.id===urgent.id)
+  assert.equal(confirmed.review.rating,5)
+  assert.equal(confirmed.review.comment,'Great repair')
+  assert.ok(confirmed.review.photo)
+  assert.equal(confirmed.budget,500)
+  await p.locator('.paid').filter({hasText:'Burst pipe'}).getByText('+₹500').waitFor()
   // Clear the published price and check a customer offer starts empty.
   await click(p,'tab:profile');await click(p,'modal:edit')
   await p.fill('#edit [name=rate]','')
@@ -266,6 +316,27 @@ try{
   worker('sync',{...fields,unit:'month',rate:9000})
   const monthEnd={...direct,id:'6'.repeat(32),schedule:{...monthly.schedule,end:'2028-02-29T10:00'}}
   assert.equal(customer('post',monthEnd).jobs.find(j=>j.id===monthEnd.id).budget,9000)
+  const extra={id:monthEnd.id}
+  worker('accept',extra)
+  worker('depart',extra)
+  worker('arrive',extra)
+  const pin=mine(customer(),extra.id).arrivalCode
+  const wrong=pin==='1111'?'2222':'1111'
+  for(let i=0;i<5;i++)assert.equal(worker('verify',{...extra,code:wrong}).verifyError,i===4?'locked':'incorrect')
+  assert.equal(worker('verify',{...extra,code:pin}).verifyError,'locked')
+  assert.throws(()=>worker('start_work',extra))
+  // Advance the cooldown in the disposable database only.
+  sql("update helpaura_private.pilot_jobs set body=body-'retryAt' where id='"+extra.id+"'")
+  worker('verify',{...extra,code:pin})
+  worker('start_work',extra)
+  const parallel={id:daily.id}
+  worker('accept',parallel);worker('depart',parallel);worker('arrive',parallel)
+  worker('verify',{...parallel,code:mine(customer(),daily.id).arrivalCode})
+  assert.throws(()=>worker('start_work',parallel))
+  worker('finish_work',extra)
+  worker('start_work',parallel)
+  assert.equal(mine(customer(),extra.id).completed,undefined)
+  console.log('PASS attempt cooldown, one active timer per worker, independent jobs')
   console.log('PASS unpublished pricing, offers, portrait visibility, rate enforcement, calendar months and quote totals')
   assert.deepEqual(errors,[])
   console.log('PASS two signed-in browser sessions backed by PostgreSQL: alert, receipt, two live emergency quotes, choice and completion')

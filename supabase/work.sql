@@ -62,6 +62,8 @@ declare
   price numeric;
   total numeric;
   fee numeric;
+  attempts integer;
+  verify_error text;
   items jsonb;
   files jsonb := '{}';
   kind text;
@@ -98,7 +100,7 @@ begin
     if p_payload ? kind then
       attachment:=p_payload->>kind;
       if attachment is null or octet_length(attachment)>2400000
-        or (p_action<>'post' and not (p_action='message' and kind='voice'))
+        or (p_action<>'post' and not (p_action='message' and kind='voice') and not (p_action='review' and not worker and kind='photo'))
         or (kind='photo' and left(attachment,27)<>'data:image/jpeg;base64,/9j/')
         or (kind='voice' and left(attachment,80) !~ '^data:audio/(mp4|webm|ogg)(;codecs=[a-z0-9."_-]+)?;base64,')
         or split_part(attachment,',',3)<>'' or length(attachment)-length(replace(attachment,',',''))<>1
@@ -177,7 +179,7 @@ begin
       if p_payload ? 'providerId' then
         select w.handle into recipient from helpaura_private.pilot_workers w
           join auth.users a on a.id=w.uid join helpaura_private.pilot_members m on m.email=lower(a.email)
-          where w.handle=(p_payload->>'providerId')::uuid and w.online and w.seen>now()-interval '25 seconds'
+          where w.handle=(p_payload->>'providerId')::uuid and w.uid<>actor and w.online and w.seen>now()-interval '25 seconds'
             and m.enabled and a.email_confirmed_at is not null and (w.trade=j->>'category' or w.profile->'trades' ? (j->>'category'))
             -- The legacy 350 default is ambiguous until the provider syncs their actual rate.
             and case when w.profile ? 'rate' then price=(w.profile->>'rate')::numeric and billing=w.profile->>'unit'
@@ -204,7 +206,7 @@ begin
       if (j->>'delivery') is distinct from 'opened' then
         j:=j||jsonb_build_object('delivery',p_payload->>'status');
       end if;
-    elsif worker and p_action='bid' and not (j ?| array['assigned','providerId'])
+    elsif worker and p_action='bid' and work.customer<>actor and not (j ?| array['assigned','providerId'])
       and p_payload->>'bid' ~ '^[a-f0-9]{32}$' and not exists (
         select from jsonb_array_elements(j->'quotes') q where q->>'provider'=me.handle::text or q->>'id'=p_payload->>'bid'
       ) then
@@ -226,10 +228,41 @@ begin
       j:=j||'{"assigned":"provider"}'::jsonb;
     elsif worker and p_action='depart' and j ? 'assigned' and not (j ? 'departed') then
       j:=j||jsonb_build_object('departed',ts);
-    elsif worker and p_action='complete' and j ? 'departed' then
-      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'));
-    elsif not worker and p_action='cancel' and length(trim(p_payload->>'reason')) between 1 and 240
+    elsif worker and p_action='arrive' and j ? 'departed' and not (j ? 'arrivedAt') then
+      -- Keep the challenge on this job. Only the customer projection includes it.
+      j:=j||jsonb_build_object('arrivedAt',ts,'arrivalCode',
+        lpad((('x'||left(gen_random_uuid()::text,8))::bit(32)::bigint % 10000)::text,4,'0'));
+    elsif worker and p_action='verify' and j ? 'arrivalCode' and not (j ? 'verifiedAt') then
+      if (j->>'retryAt')::bigint>ts then verify_error:='locked';
+      elsif p_payload->>'code'=j->>'arrivalCode' then
+        j:=(j-'arrivalCode'-'attempts'-'retryAt')||jsonb_build_object('verifiedAt',ts);
+      else
+        attempts:=coalesce((j->>'attempts')::int,0)+1;
+        if attempts>=5 then
+          j:=(j-'attempts')||jsonb_build_object('retryAt',ts+60000);
+          verify_error:='locked';
+        else
+          j:=j||jsonb_build_object('attempts',attempts);
+          verify_error:='incorrect';
+        end if;
+      end if;
+    elsif worker and p_action='start_work' and j ? 'verifiedAt' and not (j ? 'workStartedAt') then
+      if exists(select 1 from helpaura_private.pilot_jobs where target=me.handle and body ? 'workStartedAt'
+        and not (body ?| array['workEndedAt','completed','cancelled'])) then raise exception 'Work already running'; end if;
+      j:=j||jsonb_build_object('workStartedAt',ts);
+    elsif worker and p_action='finish_work' and j ? 'workStartedAt' and not (j ? 'workEndedAt') then
+      j:=j||jsonb_build_object('workEndedAt',greatest(ts,(j->>'workStartedAt')::bigint));
+    elsif not worker and p_action='review' and j ? 'workEndedAt'
+      and p_payload->>'rating' ~ '^[1-5]$' and length(coalesce(p_payload->>'comment',''))<=600 then
+      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'),
+        'review',jsonb_build_object('rating',(p_payload->>'rating')::int,'comment',trim(coalesce(p_payload->>'comment','')))||files);
+    elsif worker and p_action='worker_cancel' and j ? 'assigned' and not (j ? 'departed')
+      and length(trim(p_payload->>'reason')) between 1 and 240 then
+      j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',trim(p_payload->>'reason'),'at',ts,
+        'by','provider','deduction',0,'refund',j->'budget'));
+    elsif not worker and p_action='cancel' and not (j ? 'verifiedAt') and length(trim(p_payload->>'reason')) between 1 and 240
       and coalesce((j->>'departed')::bigint,0)=(p_payload->>'travel')::bigint then
+      j:=j-'arrivalCode'-'attempts'-'retryAt';
       total:=(j->>'budget')::numeric;
       fee:=case when j ? 'departed' then round(total*0.75,2) else 0 end;
       j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',p_payload->>'reason','at',ts,
@@ -247,8 +280,8 @@ begin
 
   -- Redact addresses until acceptance. A worker sees only their own quotes and alert receipts.
   select coalesce(jsonb_agg(
-    case when not worker then b.body else
-      (b.body-'delivery'-'quotes') || jsonb_build_object(
+    case when not worker then b.body-'attempts'-'retryAt' else
+      (b.body-'delivery'-'quotes'-'arrivalCode'-'attempts'-'retryAt') || jsonb_build_object(
         'address',case when b.body ? 'assigned' then b.body->>'address' else 'Shared after acceptance' end,
         'delivery',b.receipts->>me.handle::text,
         'quotes',coalesce((select jsonb_agg(q) from jsonb_array_elements(b.body->'quotes') q
@@ -256,7 +289,7 @@ begin
     order by b.created_at desc,b.id),'[]') into items
     from helpaura_private.pilot_jobs b
     where ((not worker and b.customer=actor) or
-      (worker and (b.target=me.handle or (b.target is null and not (b.body ? 'cancelled')))))
+      (worker and (b.target=me.handle or (b.target is null and b.customer<>actor and not (b.body ? 'cancelled')))))
       and (b.body ?| array['assigned','cancelled'] or coalesce((b.body->>'expiresAt')::bigint,ts+1)>ts);
   if not worker then
     select coalesce(jsonb_agg(w.profile||jsonb_build_object('id',w.handle,'name',w.label,'trade',w.trade,
@@ -264,13 +297,13 @@ begin
       coalesce(bool_or(w.online and w.seen>now()-interval '25 seconds'),false)
       into roster,connected from helpaura_private.pilot_workers w
       join auth.users a on a.id=w.uid join helpaura_private.pilot_members m on m.email=lower(a.email)
-      where m.enabled and a.email_confirmed_at is not null;
+      where m.enabled and a.email_confirmed_at is not null and w.uid<>actor;
   else
     connected:=me.online;
   end if;
   -- A per-view fingerprint avoids sending unchanged jobs or disclosing other users' activity.
   rev:=('x'||substr(md5(items::text||coalesce(roster::text,'')),1,12))::bit(48)::bigint;
-  return jsonb_build_object('revision',rev,'jobs',case when p_revision is distinct from rev then items end,
+  return jsonb_build_object('verifyError',verify_error,'serverNow',ts,'revision',rev,'jobs',case when p_revision is distinct from rev then items end,
     'workers',case when p_revision is distinct from rev then roster end,'online',connected,'present',connected);
 end $$;
 revoke all on function helpaura_private.run_work(text,text,jsonb,bigint) from public,anon,authenticated;

@@ -1,4 +1,5 @@
-import { workerPresent, inCloud, cloudSettings } from './cloud.ts'
+import { nextStep, needsReview, elapsedWork } from './journey.ts'
+import { workNow, workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
 import { canQuote } from './model.ts'
@@ -110,7 +111,7 @@ function login(){
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 18 18">
           <path fill="#4285F4" d="M17.64 9.205c0-.638-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.717v2.258h2.909c1.702-1.567 2.683-3.874 2.683-6.615Z"/>
           <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.957-2.18l-2.91-2.258c-.805.54-1.836.859-3.047.859-2.344 0-4.328-1.583-5.036-3.71H.957v2.332A9 9 0 0 0 9 18Z"/>
-          <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.957H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.043l3.007-2.333Z"/>
+          <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.18.282-1.71V4.957H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.043l3.007-2.333Z"/>
           <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.465.89 11.43 0 9 0A9 9 0 0 0 .957 4.957L3.964 7.29C4.672 5.163 6.656 3.58 9 3.58Z"/>
         </svg>Continue with Google
       </button>
@@ -121,7 +122,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.17</p></main>`
+      <p class="note">HelpAura 1.18</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -188,7 +189,7 @@ function extras(){
   return `<label class="search">${icon('Search')}<input id="filter-categories" placeholder="Find a service" type="search" aria-label="Search categories"></label>
   <div class="other-grid">${categories.slice(5).map(c=>button((ui.page==='home'?'category:':'trade:')+c.id,categoryIcon(c)+c.label,'extra-tile')).join('')}</div><p id="no-service" hidden>No match. Choose “Other service” for a custom job.</p>`
 }
-const policy=`Full refund before the provider starts travelling. Once the journey starts, ${travelDeduction}% is deducted and you receive ${100-travelDeduction}% back.`
+const policy=`Full refund before the provider starts travelling. Once the journey starts, ${travelDeduction}% is deducted and you receive ${100-travelDeduction}% back. Cancellation closes when arrival is verified.`
 const scheduleFields=(p?:Provider)=>{
   const minimum=today()
   const start=new Date(Date.now()+3600000)
@@ -214,18 +215,18 @@ function voiceInput(){
 function cameraControls(id=false){
   return `<div class="camera-consent stack" hidden>
     <strong>Allow camera access?</strong>
-    <p>${id?'Take a photo of your sample ID. It stays on this device.':'Take a photo of the issue. You can review it before sending your request.'}</p>
+    <p>${id?'Take a photo of your sample ID. It stays on this device.':'Take a photo of the work. You can review it before sending.'}</p>
     <div class="row">${button('camera-close','Not now','link')}${button('camera-allow','Allow camera','primary yellow')}</div>
   </div>
   <div class="camera-view" hidden><video autoplay muted playsinline></video>
     <div class="row">${button('camera-close','Cancel','link')}${button('capture',icon('Camera',18)+' Capture','primary yellow','','disabled')}</div></div>
   <small class="media-status" role="status"></small>`
 }
-function photoInput(){
-  return `<section class="photo-input camera-input"><strong>Issue photo</strong><div class="photo-actions">
+function photoInput(label="Issue photo"){
+  return `<section class="photo-input camera-input"><strong>${label}</strong><div class="photo-actions">
     ${button('camera',icon('Camera',18)+' Take photo','line mediaBtn')}
     <label class="upload mediaBtn">${icon('ImagePlus',18)}Gallery
-    <input type="file" name="photo" accept="image/*" aria-label="Issue photo"></label></div>
+    <input type="file" name="photo" accept="image/*" aria-label="${label}"></label></div>
     ${cameraControls()}<div class="preview"></div></section>`
 }
 function descriptionFields(urgent:boolean,book=false){
@@ -244,7 +245,7 @@ const cancelInfo=`<div class="policy">${icon('CircleAlert',17)}<span>${policy}</
 export const getJob=()=>db.jobs.find(j=>j.id===ui.target)
 function cancellation(j:Job){
   const {deduction,refund}=refundFor(j.budget,!!j.departed)
-  return `<form id="cancel-job"><h3>${esc(j.title)}</h3>${cancelInfo}
+  return `<form id="cancel-job"><h3>${esc(j.title)}</h3><p>Are you sure you want to cancel?</p>${cancelInfo}
     <section class="quote"><strong>${j.departed?'Journey started':'Journey not started'}</strong>
     <div class="row">Booking total <span>${formatPrice(j.budget)}</span></div>
     <div class="row">Deduction <span>${formatPrice(deduction)}</span></div>
@@ -421,7 +422,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.17</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.18</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -570,12 +571,78 @@ function workerPreview(j:Job,b:Bid){
   </form>`
 }
 function quoteList(j:Job,pro:boolean){
-  if(j.providerId||j.owner==='sample')return ''
-  const list=(j.quotes||[]).filter(b=>!pro||b.provider===db.session&&!b.sample)
+  if(j.providerId||j.owner==='sample'||(pro&&j.assigned))return ''
+  const list=(j.quotes||[]).filter(b=>j.selectedQuote?j.selectedQuote===b.id:!pro||b.provider===db.session&&!b.sample)
   if(!pro&&j.urgent&&canQuote(j)&&!list.length)return '<div class="bids"><small>Waiting for worker quotes. New quotes will appear here automatically.</small></div>'
   if(!list.length)return canQuote(j)&&!pro?'<small>Waiting for provider quotes</small>':''
   return `<section class="bids"><h3>${pro?'Your quote':(j.urgent&&canQuote(j)?'Open quotes':'Provider quotes')+' ('+list.length+')'}</h3>
     ${list.map(b=>quoteCard(j,b,pro)).join('')}</section>`
+}
+function workSlide(j:Job,finish:boolean){
+  const label=finish?'Slide to finish work':'Slide to start work'
+  return `<label class="work-slide ${finish?'finish':''}">
+    <span>${label}</span>
+    <input type="range" min="0" max="100" step="1" value="0" aria-label="${label}"
+      data-work="${finish?'finish_work':'start_work'}" data-id="${esc(j.id)}">
+    <b>${icon(finish?'Check':'ArrowRight',22)}</b>
+  </label>`
+}
+function workDuration(j:Job){
+  return `<div class="row work-duration">${icon('Timer',18)}
+    <span>${j.workEndedAt?'Time worked':'Working time'}</span>
+    <strong data-elapsed="${esc(j.id)}">${elapsedWork(j,workNow())}</strong>
+  </div>`
+}
+function customerCode(j:Job){
+  return `<section class="arrival-code"><small>Arrival code</small><strong data-code>${esc(j.arrivalCode!)}</strong>
+    <p>Share this code in person only after you see the worker at the address.</p></section>`
+}
+function workPanel(j:Job,pro:boolean){
+  if(!j.assigned||j.cancelled)return ''
+  if(j.completed){
+    if(!j.review)return ''
+    return `<section class="stack job-progress">${workDuration(j)}
+      <strong class="line">${icon('Star',18,'gold fill')} ${j.review.rating} / 5 · Customer confirmed</strong>
+      ${j.review.comment?`<p>${esc(j.review.comment)}</p>`:''}
+      ${j.review.photo?`<img class="attached" alt="Review photo" data-media="${esc(j.review.photo)}">`:''}</section>`
+  }
+  let content=''
+  if(needsReview(j))content=workDuration(j)+(pro?
+    '<small>Earnings are pending until the customer confirms the work.</small>':
+    button('review:'+j.id,'Review and confirm','primary yellow wide'))
+  else switch(nextStep(j)){
+    case 'depart':
+      if(pro)content=`<div class="journey-actions">${button('worker-cancel:'+j.id,'Cancel','primary outline danger')}
+        ${button('depart:'+j.id,icon('MapPin',17)+' Start journey','primary yellow')}</div>`
+      break
+    case 'arrive':
+      content=pro?button('arrive:'+j.id,'I’ve arrived','primary yellow wide'):'<small>Your arrival code will appear here when the worker arrives.</small>'
+      break
+    case 'verify':
+      content=pro?button('verify:'+j.id,icon('ShieldCheck',18)+' Verify arrival','primary yellow wide'):j.arrivalCode?customerCode(j):''
+      break
+    case 'start_work':
+      content=`<strong class="line">${icon('ShieldCheck',18)} Arrival verified</strong>`+(pro?
+        '<small>Start the timer when you begin the work.</small>'+workSlide(j,false):
+        '<p>The worker is ready to start. The timer will appear here.</p>')
+      break
+    case 'finish_work':
+      content=workDuration(j)+(pro?workSlide(j,true):'')
+      break
+  }
+  return content?`<section class="stack job-progress">${content}</section>`:''
+}
+function reviewForm(j:Job){
+  return `<form id="review-work">
+    <div><h3>${esc(j.title)}</h3><small>${esc(providerName(j))} · ${formatPrice(j.budget)}</small></div>
+    ${workDuration(j)}
+    <fieldset class="review-stars"><legend>Rate the work (required)</legend>
+      <div>${[1,2,3,4,5].map(n=>`<label><input type="radio" name="rating" required value="${n}" aria-label="${n} ${n===1?'star':'stars'}">${icon('Star',29)}</label>`).join('')}</div>
+    </fieldset>
+    <label>Comment (optional)<textarea rows="2" name="comment" maxlength="600" placeholder="How did the work go?"></textarea></label>
+    ${inCloud()&&!sharedWork?'':photoInput('Review photo (optional)')}
+    <small>Confirm only if the work is complete. This adds ${formatPrice(j.budget)} to the worker’s earnings. Your feedback is shared with the worker.</small>
+    ${submit('Confirm completion','yellow')}${button('close','Not finished yet','link center')}</form>`
 }
 function jobCard(j:Job,pro:boolean){
   const u=current(),owner=db.users.find(a=>a.id===j.owner)
@@ -591,17 +658,16 @@ function jobCard(j:Job,pro:boolean){
   const end=s?`${displayDate(s.end.slice(0,10))} · ${s.end.slice(11)}`:''
   let action=''
   if(!archived(j)){
-    if(!pro)action=button('cancel:'+j.id,'Cancel','danger link')
+    if(!pro){if(!j.verifiedAt)action=button('cancel:'+j.id,'Cancel','danger link')}
     else if(canQuote(j)){
       if(!j.quotes?.some(b=>b.provider===u.id&&!b.sample))action=button('bid:'+j.id,'Send quote','primary yellow wide','',u.online?'':'disabled')
     }else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
-    else if(!j.departed)action=button('depart:'+j.id,icon('MapPin',18)+' Start journey','primary yellow wide')
-    else action=button('complete:'+j.id,'Mark complete','primary wide')
   }else if(!pro&&j.providerId&&providers.some(p=>p.id===j.providerId))action=button('provider:'+j.providerId,'Book again','link')
   return `<article data-job="${esc(j.id)}" class="card stack job ${j.urgent?'urgent':''}">
   <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
   <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
+  ${workPanel(j,pro)}
   ${!pro&&j.urgent?quoteList(j,false):''}
   ${pro?'':receipt(j)}
   ${j.details&&j.title!==j.details?`<p>${esc(j.details)}</p>`:''}
@@ -612,12 +678,12 @@ function jobCard(j:Job,pro:boolean){
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
   ${pro||!j.urgent?quoteList(j,pro):''}
   ${canContact(j)?contactButtons(j):''}
-  <div class="row border"><strong>${!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):j.cancelled?'Cancelled':j.quotes?.length?(pro?'Quote sent':'Awaiting selection'):'Quote pending'}</strong>${action}</div></article>`
+  <div class="row border"><strong>${j.assigned&&!j.cancelled?'Agreed price · ':!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):j.cancelled?'Cancelled':j.quotes?.length?(pro?'Quote sent':'Awaiting selection'):'Quote pending'}</strong>${action}</div></article>`
 }
 function ledger(){
   const u=current()
-  const entries=db.jobs.filter(j=>j.assigned===u.id&&j.completed&&!j.cancelled)
-    .map(j=>({title:j.title,date:/^\d{4}-/.test(j.completed!)?j.completed!:today(new Date(j.completed!)),at:j.completedAt||0,amount:j.budget,sample:j.owner==='sample'||(j.owner==='customer'&&!j.postedAt&&!paired)}))
+  const entries=db.jobs.filter(j=>j.assigned===u.id&&j.completed&&!j.cancelled&&(!j.workEndedAt||j.review))
+    .map(j=>({title:j.title,date:/^\d{4}-/.test(j.completed!)?j.completed!:today(new Date(j.completed!)),at:j.completedAt||0,amount:j.budget,rating:j.review?.rating,sample:j.owner==='sample'||(j.owner==='customer'&&!j.postedAt&&!paired)}))
     .sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at)
   const sum=(list:typeof entries)=>Math.round(list.reduce((n,e)=>n+e.amount,0)*100)/100
   const daily=entries.filter(e=>e.date===today())
@@ -625,14 +691,16 @@ function ledger(){
 }
 function earnings(){
   const {entries,total,daily,count}=ledger()
+  const pending=db.jobs.filter(j=>j.assigned===db.session&&needsReview(j)).length
   return header('Earnings','back')+`<div class="inset stack">
     <section class="dark income"><small>Total earnings</small><strong>${formatPrice(total)}</strong>
     ${stats([['Today',formatPrice(daily)],['Jobs today',String(count)],['All jobs',String(entries.length)]])}</section>
+    ${pending?button('mine',icon('Clock',17)+pending+' awaiting customer confirmation '+icon('ChevronRight',16),'card line link'):''}
     <h2>Recent earnings</h2>
     ${entries.map(e=>`<article class="row card paid"><span class="pin">${icon('Check',17)}</span><div>${esc(e.title)}
-      <small>${displayDate(e.date)}${e.at?' · '+new Date(e.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):''}${e.sample?' · Sample':''}</small></div>
+      <small>${displayDate(e.date)}${e.at?' · '+new Date(e.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}):''}${e.sample?' · Sample':''}</small>${e.rating?`<small class="line">${icon('Star',14,'gold fill')} ${e.rating}/5 · Confirmed</small>`:''}</div>
       <strong>+${formatPrice(e.amount)}</strong></article>`).join('')||empty('Your first completed job will appear here.')}
-    <small>Based on completed jobs. No payments are processed in this preview.</small>
+    <small>Credited after customer confirmation. No payments are processed in this preview.</small>
   </div>`
 }
 function offlineNote(){
@@ -799,6 +867,35 @@ export function sheetView(){
       body=workerPreview(j,b)
       break
     }
+    case 'depart':
+      title='Start your journey?'
+      body=`<form id="start-journey"><h3>${esc(getJob()!.title)}</h3>
+        <p>Are you sure you’re ready to leave? You cannot cancel once you start the journey. The customer will see you’re on the way.</p>
+        ${submit('Yes, start journey','yellow')}${button('close','Go back','link center')}</form>`
+      break
+    case 'worker-cancel':
+      title='Cancel this job?'
+      body=`<form id="worker-cancel"><h3>${esc(getJob()!.title)}</h3>
+        <p>Are you sure? This ends the booking for both of you. The customer receives a full refund and you earn nothing for this job.</p>
+        <label>Reason (optional)<textarea name="reason" rows="2" maxlength="240" placeholder="Let the customer know why"></textarea></label>
+        ${submit('Yes, cancel job','red')}${button('close','Keep job','link center')}</form>`
+      break
+    case 'arrival':
+      title='Your worker has arrived'
+      body=`<div class="stack"><h3>${esc(getJob()!.title)}</h3><p>${esc(providerName(getJob()!))}</p>
+        ${customerCode(getJob()!)}${button('close','Got it','primary yellow')}${solo?button('swap','Switch to worker','link center'):''}</div>`
+      break
+    case 'verify':
+      title='Verify arrival'
+      body=`<form id="verify-arrival"><h3>${esc(getJob()!.title)}</h3>
+        <p>Ask the customer for the code in their HelpAura booking. The timer starts only when you slide to begin work.</p>
+        ${field('arrival','Four-digit code','0000','text','pattern="[0-9]{4}" maxlength="4" autocomplete="off" inputmode="numeric"')}
+        ${submit('Verify code','yellow')}${button('close','Enter later','link center')}${solo?button('swap','Switch to customer for code','link center'):''}</form>`
+      break
+    case 'review':
+      title='Is the work complete?'
+      body=reviewForm(getJob()!)
+      break
     case 'cancel':
       title=getJob()?.providerId?'Cancel booking?':'Cancel request?'
       body=cancellation(getJob()!)

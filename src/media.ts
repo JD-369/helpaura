@@ -79,7 +79,7 @@ export async function persistDraft(form:HTMLFormElement){
 }
 export function deleteMedia(jobs:Job[]){
   if(sharedWork)return
-  const ids=jobs.flatMap(j=>[j.voice,j.photo,...(j.messages||[]).map(m=>m.voice)]).filter(Boolean)
+  const ids=jobs.flatMap(j=>[j.voice,j.photo,j.review?.photo,...(j.messages||[]).map(m=>m.voice)]).filter(Boolean)
   if(paired){ids.forEach(id=>temporary.delete(id!));return}
   if(ids.length)void mediaTransaction(store=>ids.forEach(id=>store.delete(id!))).catch(()=>{})
 }
