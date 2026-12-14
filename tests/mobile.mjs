@@ -37,7 +37,19 @@ async function test(width,height,full){
   await send();await contains('Flat 4 test');await page.reload();await click('tab:bookings');await contains('Flat 4 test')
   await page.locator('.card').filter({hasText:'Flat 4 test'}).getByText('Cancel').click()
   await fill('reason','Schedule changed');await send();await click('past');await contains('Flat 4 test')
-  await click('tab:profile');await click('page:favorites');await click('provider:p1')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await click('tab:profile')
+  const aligned=await page.locator('nav').evaluate(nav=>{
+    const selected=nav.querySelector('[aria-current=page]').getBoundingClientRect()
+    const lens=nav.querySelector('.nav-lens')
+    return !lens.getAnimations().length&&Math.abs(selected.left-lens.getBoundingClientRect().left)<1
+  })
+  assert.ok(aligned,'Selected tab should line up immediately in reduced motion')
+  await page.locator('.profile-link .avatar').tap()
+  await page.locator('#edit').waitFor()
+  await check();await click('close')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await click('page:favorites');await click('provider:p1')
   await click('modal:chat');await contains('<b>test</b>');await click('close');await click('back');await click('back')
   for(const section of ['transactions','privacy','terms']){await click('page:'+section);await click('back')}
   await click('tab:post');await fill('title','Replace light');await click('trade:electrician')

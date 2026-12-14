@@ -1,6 +1,6 @@
 import { advanceJob, nextStep, elapsedWork, acknowledge, needsReview, stepNotice, type WorkerStep, type Review } from './journey.ts'
 import { workNow, connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
-import { mountOffers, changeStep, reduced, spring, enterView } from './motion.ts'
+import { mountOffers, changeStep, reduced, spring, enterView, lensPosition, moveLens } from './motion.ts'
 import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, forgetLogin, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountPager } from './bookings.ts'
@@ -142,9 +142,11 @@ function render(preserve=false,message=''){
   const fromIntro=!!root.querySelector('.intro')
   const fromLogin=!!root.querySelector('.login')
   offers?.destroy()
+  const oldTab=root.dataset.page===ui.page?undefined:lensPosition(root)
   const oldPage=root.dataset.page
   root.dataset.page=ui.page
   root.innerHTML=view()
+  moveLens(root,oldTab)
   if(inCloud())cloudStatus()
   if(oldPage&&oldPage!==ui.page&&!fromIntro&&!fromLogin&&!preserve)enterView(root.querySelector('.booking-window')||root.querySelector('main'))
   if(!reduced()&&((fromIntro&&ui.page==='login')||(fromLogin&&ui.page!=='login'))){

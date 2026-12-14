@@ -21,7 +21,7 @@ const bundle = modules.map(name => {
 }).join('\n')
 const script = '"use strict";\n' + bundle
 new Function(script) // fail the build on invalid JavaScript
-const styles = read('src/app.css').replace(/url\(([-a-z]+\.jpg)\)/g, (_,name) =>
+const styles = [read('src/app.css'),read('src/glass.css')].join('\n').replace(/url\(([-a-z]+\.jpg)\)/g, (_,name) =>
   'url(data:image/jpeg;base64,'+readFileSync('assets/'+name).toString('base64')+')')
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

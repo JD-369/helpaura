@@ -61,7 +61,16 @@ export function refreshQuoteCounts(){
     el.setAttribute('aria-label',n+' open quotes')
   }
 }
-const nav=()=>`<nav aria-label="Main">${(current().role==='provider'?workerTabs:tabs).map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}${id==='emergency'?quoteCount():''}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
+function nav(){
+  const items=current().role==='provider'?workerTabs:tabs
+  const page=['favorites','transactions','privacy','terms'].includes(ui.page)?'profile':ui.page
+  const index=items.findIndex(([id])=>id===page)
+  return `<nav aria-label="Main" data-index="${index}">
+    <div class="nav-lens ${page==='emergency'?'alert-lens':''}" style="--index:${index}" aria-hidden="true"></div>
+    ${items.map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}${id==='emergency'?quoteCount():''}</span>${text}`,
+      (page===id?'active ':'')+(id==='emergency'?'danger':''),'',page===id?'aria-current="page"':'')).join('')}
+  </nav>`
+}
 const introSlides=[
   ['Every service, one app','Plumbers, electricians, drivers, cleaners and more — verified and ready near you.'],
   ['Book in a few taps','Compare ratings and prices, chat with providers, and book the right person instantly.'],
@@ -122,7 +131,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.18</p></main>`
+      <p class="note">HelpAura 1.19</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -268,7 +277,7 @@ function proofField(i:number){
   return `<div class="proof stack">
     <label class="upload">${icon('FileText',18)}<span>${label} (optional)</span>${icon('Plus',18)}
     <input type="file" name="proof${i}" aria-label="${label}" accept="image/jpeg,image/png,application/pdf"></label>
-    ${(current().documents||[]).filter(d=>d.kind===label).map(d=>`<label class="line"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
+    ${(current().documents||[]).filter(d=>d.kind===label).map(d=>`<label class="line"><input type="checkbox" name="remove" value="${esc(d.id)}"><span>Remove ${esc(d.name)}<small>Unverified</small></span></label>`).join('')}
     <small aria-live="polite"></small></div>`
 }
 function identityFields(register=false){
@@ -288,7 +297,7 @@ function identityFields(register=false){
         <small class="file-name" aria-live="polite"></small>${cameraControls(true)}
       </div></div>
     </div>
-    ${existing.map(d=>`<label class="line proof-remove"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
+    ${existing.map(d=>`<label class="line proof-remove"><input type="checkbox" name="remove" value="${esc(d.id)}"><span>Remove ${esc(d.name)}<small>Unverified</small></span></label>`).join('')}
   </div>${proofField(1)}`
 }
 function choices(name:string,items:{id:string,label:string}[],checked:string[]){
@@ -328,19 +337,22 @@ function registration(){
 }
 function workFields(){
   const u=current()
-  return `${u.registered?servicesFields()+hoursFields():'<label>About<textarea name="about" rows="3" maxlength="600" placeholder="Your skills and experience">'+esc(u.about||'')+'</textarea></label>'}
-    <h3>Work documents</h3>${identityFields()}${proofField(2)}${proofField(3)}`
+  const about=`<label>About<textarea name="about" rows="3" maxlength="600" placeholder="Your skills and experience">${esc(u.about||'')}</textarea></label>`
+  return `<section class="stack"><h3>Work details</h3>${u.registered?servicesFields():about}</section>
+    ${u.registered?`<section class="stack"><h3>Weekly availability</h3>${hoursFields()}</section>`:''}
+    <section class="stack"><h3>Work documents</h3>${identityFields()}${proofField(2)}${proofField(3)}</section>`
 }
 function editProfile(){
   const u=current()
-  return `<form id="edit">${photoField()}
+  return `<form id="edit"><section class="stack"><h3>Personal details</h3>${photoField()}
     ${field('name','Full name','','text',`maxlength="60" value="${esc(u.name)}"`)}
     ${field('phone','Phone number','+91 98765 43210','tel',`maxlength="20" value="${esc(u.phone??(u.contact.includes('@')?'':u.contact))}"`,false)}
     ${field('email','Email','you@example.com','email',`maxlength="100" value="${esc(u.email??(u.contact.includes('@')?u.contact:''))}"`,false)}
     ${geoAction()}${cityInput()}
     ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
+    <small>Changes to your contact details won’t change your sign-in ID.</small></section>
     ${u.role==='provider'?workFields():''}
-    <small>Changes to your contact details won’t change your sign-in ID.</small>${submit('Save changes','yellow')}</form>`
+    ${submit('Save changes','yellow')}</form>`
 }
 const mediaTag=(id?:string,photo=false)=>!id?'':photo?
   `<img class="attached" alt="Issue photo" data-media="${esc(id)}">`:
@@ -422,7 +434,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.18</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.19</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -495,23 +507,19 @@ function themeSwitch(){
 function profile(){
   const u=current()
   const links=[['favorites','Heart','Favourite workers'],['transactions','Receipt','Transactions'],['privacy','ShieldCheck','Privacy policy'],['terms','FileText','Terms & conditions']]
-  if(ui.page==='profile'&&u.role==='provider')return header('My profile')+`<div class="stack inset">
-  <div class="card stack worker-id"><div class="row">${portrait()}<div><h2>${esc(u.name)}</h2><small>${(u.trades||[u.trade]).map(t=>categoryName(t)).join(' · ')}</small></div>
-  ${button('modal:edit',icon('Pencil',15)+' Edit','line badge push','Edit profile')}</div>
-  <div class="stack border">${u.registered?'<strong>'+esc(u.days!.join(', '))+' · '+esc(u.from!)+'–'+esc(u.to!)+'</strong><span>'+rateLabel(u.rate,u.rateUnit)+'</span>':''}${u.about?`<p>${esc(u.about)}</p>`:''}
-  <span class="line">${icon('MapPin',16)} ${esc([u.address,u.city].filter(Boolean).join(', '))}</span>
-  <span class="line">${icon('Phone',16)} ${esc(u.phone||'Add phone number')}</span>
-  <span class="line">${icon('Mail',16)} ${esc(u.email||'Add email')}</span></div></div>
-  <div class="card stack"><div class="row"><h3>Work documents</h3>${button('modal:edit','Manage','link')}</div>
-  ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind===proofTypes[0]&&u.idType?u.idType:d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
-  ${themeSwitch()}<div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
-  ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
-  if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
-  ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+'<span class="line badge">'+icon('Pencil',15)+' Edit</span>','card line profile-link','Edit profile')}
-  ${themeSwitch()}<div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
-  ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
+  if(ui.page==='profile'){
+    const worker=u.role==='provider'
+    const identity=portrait()+`<span class="profile-name"><strong>${esc(u.name)}</strong><small>${worker?'Service provider':'Customer'}</small></span>`
+    const edit='<span class="line badge">'+icon('Pencil',15)+' Edit</span>'
+    const menu=links.slice(worker?2:0).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')
+    const temporary=inCloud()&&!sharedWork
+    return header('My profile')+`<div class="stack inset">
+      ${button('modal:edit',identity+edit,'card line profile-link','Edit profile','aria-haspopup="dialog"')}
+      ${themeSwitch()}<div class="card menu">${menu}</div>
+      ${!otpEnabled&&!paired?testOptions():''}
+      ${button('logout',icon('LogOut',18)+(worker&&temporary?' Disconnect':' Log out'),'primary wide outline')}
+      ${temporary?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
+  }
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
   if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,workerAvatar(p.name,p.portrait,p.id)+`<span><strong>${esc(p.name)}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')

@@ -355,9 +355,6 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 .paid{gap:10px;justify-content:flex-start;border-radius:19px;font-weight:600}
 .paid strong{color:#067247;margin-left:auto;max-width:40%}
 .paid .pin{background:#e2f6ed;color:#067247;flex:none}
-.worker-id .avatar{height:62px;width:62px;border-radius:22px}
-.worker-id .badge{font-size:13px;padding:10px 14px}
-.worker-id .line{gap:8px}
 .proof{gap:4px;border-bottom:1px solid var(--line);padding-bottom:6px;overflow-wrap:anywhere}
 .proof .upload svg:last-of-type{margin-left:auto}
 .proof input[type=checkbox]{min-height:18px;width:18px;flex:none;accent-color:var(--navy)}

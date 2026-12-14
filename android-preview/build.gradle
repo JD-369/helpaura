@@ -5,11 +5,11 @@ android {
     defaultConfig {
         // A fresh CI signing key cannot replace a locally signed preview.
         applicationId = project.hasProperty('updateLocalPreview') ? 'app.helpaura.preview.v114' :
-            project.hasProperty('parallelInstall') ? 'app.helpaura.preview.v118' : 'app.hepaura.preview'
+            project.hasProperty('parallelInstall') ? 'app.helpaura.preview.v119' : 'app.hepaura.preview'
         minSdk 26
         targetSdk 35
-        versionCode 19
-        versionName '1.18'
+        versionCode 20
+        versionName '1.19'
     }
     sourceSets.main.assets.srcDirs = ['../www']
 }

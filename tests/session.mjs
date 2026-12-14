@@ -61,7 +61,10 @@ try{
   await click('tab:profile')
   assert.equal(await page.locator('[data-act=theme]').getAttribute('aria-checked'),'true')
   await page.getByText('Maya',{exact:true}).waitFor()
+  assert.equal(await page.getByText(/sample.pdf/).count(),0)
+  await page.locator('.profile-link strong').click()
   await page.getByText(/sample.pdf/).waitFor()
+  await click('close')
   rejectNext=true
   await page.waitForTimeout(3200)
   assert.equal(seen.at(-1),'Bearer bearer-3')

@@ -8,6 +8,34 @@ export function enterView(panel:Element|null){
   panel.animate([{transform:'translate3d(0,12px,0)',opacity:.55},{transform:'none',opacity:1}],{duration:325,easing:spring})
 }
 
+// Keep the lens under the finger when a second tap interrupts a spring.
+// Only sample layout for a running animation, never during regular refreshes.
+export function lensPosition(root:Element){
+  const nav=root.querySelector('nav')
+  if(!nav)return
+  const index=Number(nav.dataset.index)
+  const lens=nav.querySelector<HTMLElement>('.nav-lens')
+  if(!lens?.getAnimations().length)return index
+  const active=nav.querySelector('.active')!.getBoundingClientRect()
+  const bounds=lens.getBoundingClientRect()
+  return index+(bounds.left+bounds.width/2-active.left)/active.width-.5
+}
+
+export function moveLens(root:Element,previous?:number){
+  const nav=root.querySelector('nav')
+  const lens=nav?.querySelector('.nav-lens')
+  if(!nav||!lens||previous===undefined||reduced())return
+  const distance=previous-Number(nav.dataset.index)
+  if(Math.abs(distance)<.01)return
+  const stretch=1.16+Math.abs(distance)*.055
+  lens.animate([
+    {transform:`translateX(${distance*100}%) scale(1,1)`},
+    {transform:`translateX(${distance*46}%) scale(${stretch},.88)`,offset:.32},
+    {transform:`translateX(${-Math.sign(distance)*3}%) scale(.96,1.035)`,offset:.73},
+    {transform:'translateX(0) scale(1,1)'}
+  ],{duration:390,easing:'cubic-bezier(.2,.65,.28,1)'})
+}
+
 export function changeStep(step:number){
   const intro=document.querySelector<HTMLElement>('.intro')
   if(!intro)return
