@@ -124,13 +124,17 @@ export async function requestCode(method:Method,input:string,role:Role){
   challenge={method,contact,role}
   return true
 }
-export function signOutCode(){
+export function forgetLogin(){
   resetCode()
   clearTimeout(expiryTimer)
   session=undefined
-  if(otpEnabled)void remember().catch(()=>{})
-  if(token)void authRequest('logout?scope=local',{},token).catch(()=>{})
   token=''
+  return otpEnabled?remember():Promise.resolve()
+}
+export function signOutCode(){
+  const bearer=token
+  void forgetLogin().catch(()=>{})
+  if(bearer)void authRequest('logout?scope=local',{},bearer).catch(()=>{})
 }
 export async function verifyCode(code:string,expire:()=>void):Promise<Account|undefined>{
   const pending=challenge

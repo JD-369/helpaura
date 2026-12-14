@@ -3,7 +3,7 @@ import { providers, categories } from './data.ts'
 import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
 type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role}
-type Snapshot={deleted?:boolean,blocked?:boolean,media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+type Snapshot={media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 const examples=providers.slice()
 let syncNotice='',availableNow=false
 export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
@@ -47,7 +47,6 @@ async function cloudRequest(config:CloudConfig,action:string,payload:object,last
     if(config.bearer&&res.status===401)throw Error('Session expired. Log in again.')
     if(res.status===404)throw Error('Run the HelpAura setup SQL in this project first.')
     if(res.status===401||res.status===403)throw Error('Check the publishable key and your role’s test code. Codes expire after 7 days.')
-    if(!res.ok&&action==='delete_account')throw Error('Deletion could not be confirmed. Your local profile is unchanged. Check your connection or contact the pilot administrator.')
     if(!res.ok)throw Error('Change not confirmed. Check job status and try again.')
     const data:Snapshot=await res.json()
     if(!Number.isSafeInteger(data.revision)||!(data.jobs===null||Array.isArray(data.jobs)))throw Error('Unexpected response from database.')
@@ -123,16 +122,11 @@ export function cloudAction(action:string,payload:object={}){
   const op=cloudQueue.then(async()=>{
     if(!config||config!==connection)throw Error('Reconnect to Supabase.')
     const u=current()
-    const profile=config.bearer&&action!=='delete_account'?{name:u.name,trade:u.trade,...(u.registered&&action==='sync'?{
+    const profile=config.bearer?{name:u.name,trade:u.trade,...(u.registered&&action==='sync'?{
       trades:u.trades,city:u.city,about:u.about,hourly:u.rate,hours:u.days?.join(', ')+' · '+u.from+'–'+u.to
     }:{})}:undefined
     const snapshot=await cloudRequest(config,action,{...payload,...profile},revision)
     if(config!==connection)throw Error('Test disconnected.')
-    if(action==='delete_account'){
-      if(snapshot.blocked)throw Error('Complete or cancel accepted bookings before deleting your account.')
-      if(!snapshot.deleted)throw Error('Account deletion was not confirmed. Your local profile is unchanged.')
-      return true
-    }
     return applySnapshot(snapshot)
   })
   cloudQueue=op.then(()=>{},()=>{})
@@ -193,7 +187,7 @@ export async function connectCloud(form:HTMLFormElement,role:Role,refresh:()=>vo
   connectedTimer=window.setTimeout(poll,2500)
   return user
 }
-export function leaveCloud(deleted=false){
+export function leaveCloud(reportOffline=true){
   const config=connection
   if(!config)return
   connection=undefined
@@ -204,7 +198,7 @@ export function leaveCloud(deleted=false){
     useSharedWork(false)
     providers.splice(0,providers.length,...examples)
   }
-  if(!deleted&&config.role==='provider')void cloudRequest(config,'presence',{online:false},revision).catch(()=>{})
+  if(reportOffline&&config.role==='provider')void cloudRequest(config,'presence',{online:false},revision).catch(()=>{})
 }
 export function cloudReceipt(id:string,status:'shown'|'opened'){
   if(connection)void cloudAction('alert',{id,status}).catch(()=>cloudStatus('Alert update failed'))

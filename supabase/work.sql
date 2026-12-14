@@ -76,70 +76,13 @@ begin
     or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length((p_payload-'photo'-'voice')::text)>12000
     then raise exception 'Invalid request'; end if;
 
-  -- No caller-supplied user ID. Role selection never changes the deletion target.
-  if p_action='delete_account' then
-    if p_payload is distinct from '{"confirmation":"delete"}'::jsonb then
-      raise exception 'Confirm account deletion';
-    end if;
-    perform 1 from auth.users where id=actor for update;
-    select * into me from helpaura_private.pilot_workers where uid=actor for update;
-    -- Keep historical customer bookings private after their worker disappears.
-    -- Never detach an accepted job that still needs completion or cancellation.
-    for work in select * from helpaura_private.pilot_jobs b where
-      b.customer=actor or b.target=me.handle or b.receipts ? me.handle::text
-      or b.body->'quotes' @> jsonb_build_array(jsonb_build_object('provider',me.handle))
-      order by b.id for update
-    loop
-      j:=work.body;
-      if (work.customer=actor or work.target=me.handle) and j ? 'assigned'
-        and not (j ?| array['completed','cancelled']) then
-        return jsonb_build_object('revision',0,'jobs',null,'blocked',true);
-      end if;
-    end loop;
-    if me.handle is not null then
-      for work in select * from helpaura_private.pilot_jobs b where b.customer<>actor and
-        (b.target=me.handle or b.receipts ? me.handle::text
-        or b.body->'quotes' @> jsonb_build_array(jsonb_build_object('provider',me.handle)))
-        order by b.id for update
-      loop
-        j:=work.body;
-        if work.target=me.handle then
-          -- Retain the customer's record and remove the worker's chat and audio.
-          delete from helpaura_private.pilot_media f where f.job=work.id and exists (
-            select 1 from jsonb_array_elements(j->'messages') m
-              where m->>'sender'='provider' and m->>'voice'=f.id::text);
-          j:=j||jsonb_build_object('messages',coalesce((select jsonb_agg(m)
-            from jsonb_array_elements(j->'messages') m where m->>'sender'<>'provider'),'[]'::jsonb));
-          if not (j ?| array['completed','cancelled']) then
-            j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason','Provider account closed',
-              'at',ts,'deduction',0,'refund',j->'budget'));
-          end if;
-          work.target:=null;
-        end if;
-        if j ? 'quotes' then
-          j:=j||jsonb_build_object('quotes',coalesce((select jsonb_agg(
-            case when q->>'provider'=me.handle::text then q||'{"name":"Former provider"}'::jsonb else q end)
-            from jsonb_array_elements(j->'quotes') q where q->>'provider'<>me.handle::text
-              or q->>'id'=j->>'selectedQuote'),'[]'::jsonb));
-        end if;
-        update helpaura_private.pilot_jobs set body=j,target=work.target,
-          receipts=work.receipts-me.handle::text where id=work.id;
-      end loop;
-    end if;
-    -- Existing foreign keys cascade the caller's own jobs, media and worker row.
-    delete from helpaura_private.pilot_members m using auth.users a
-      where a.id=actor and m.email=lower(a.email);
-    delete from auth.users where id=actor;
-    if not found then raise exception 'Account unavailable'; end if;
-    return jsonb_build_object('revision',0,'jobs',null,'deleted',true);
-  end if;
   if p_action='media' then
     select f.content into attachment from helpaura_private.pilot_media f
       join helpaura_private.pilot_jobs b on b.id=f.job
       where f.id=(p_payload->>'file')::uuid and
         ((not worker and b.customer=actor) or (worker and exists (
           select 1 from helpaura_private.pilot_workers w where w.uid=actor and w.online
-          and (b.target=w.handle or (b.target is null and not (b.body ?| array['assigned','cancelled'])))
+          and (b.target=w.handle or (b.target is null and not (b.body ? 'cancelled')))
         ))) and (b.body ?| array['assigned','cancelled'] or coalesce((b.body->>'expiresAt')::bigint,ts+1)>ts);
     if attachment is null then raise exception 'Attachment unavailable' using errcode='42501'; end if;
     return jsonb_build_object('revision',0,'jobs',null,'media',attachment);
@@ -219,7 +162,7 @@ begin
     insert into helpaura_private.pilot_jobs(customer,id,target,body) values(actor,jid,recipient,j||files);
   else
     select * into work from helpaura_private.pilot_jobs where id=jid and
-      ((not worker and customer=actor) or (worker and ((target is null and not (body ? 'assigned')) or target=me.handle))) for update;
+      ((not worker and customer=actor) or (worker and (target is null or target=me.handle))) for update;
     j:=work.body;
     if j is null or j ? 'completed' or j ? 'cancelled'
       or (not (j ? 'assigned') and (j->>'expiresAt')::bigint<=ts)
@@ -282,7 +225,7 @@ begin
     order by b.created_at desc,b.id),'[]') into items
     from helpaura_private.pilot_jobs b
     where ((not worker and b.customer=actor) or
-      (worker and (b.target=me.handle or (b.target is null and not (b.body ?| array['assigned','cancelled'])))))
+      (worker and (b.target=me.handle or (b.target is null and not (b.body ? 'cancelled')))))
       and (b.body ?| array['assigned','cancelled'] or coalesce((b.body->>'expiresAt')::bigint,ts+1)>ts);
   if not worker then
     select coalesce(jsonb_agg(w.profile||jsonb_build_object('id',w.handle,'name',w.label,'trade',w.trade,

@@ -153,7 +153,7 @@ export function preview(role:Role){
   }
   return u
 }
-export function removeAccount(u:Account){
+export function removeDeviceProfile(u:Account){
   db.users=db.users.filter(x=>x!==u)
   db.jobs=db.jobs.filter(j=>j.owner!==u.id && !(j.assigned===u.id && j.completed))
   for(const j of db.jobs){

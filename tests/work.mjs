@@ -69,7 +69,8 @@ second('presence',{online:false})
 console.log('PASS signed-in isolation, multi-worker quotes, offline gating, direct booking and chat')
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']})
 const html=readFileSync('www/index.html','utf8')
-const errors=[]
+const errors=[],attempts=[]
+let offline=false
 const click=(page,act)=>page.locator('[data-act="'+act+'"]').first().click()
 const submit=(page,id)=>page.locator('#'+id+' button[type=submit]').click()
 const origin=readFileSync('www/auth-origin.txt','utf8').trim()
@@ -77,14 +78,26 @@ async function open(role,n){
   const page=await browser.newPage({viewport:{width:360,height:740}})
   page.setDefaultTimeout(15000)
   page.on('pageerror',e=>errors.push(String(e)))
+  // The provider previously used both roles on a phone shared with another customer.
+  if(role==='provider')await page.addInitScript(({origin,own,other})=>{
+    const key='helpaura.otp.'+origin
+    if(localStorage.getItem(key))return
+    const users=[own,other].map(id=>({id,role:'customer',verifiedId:origin+'|'+id,bookings:[]}))
+    localStorage.setItem(key,JSON.stringify({users,jobs:[],session:''}))
+  },{origin,own:user(n),other:user(3)})
   await page.addInitScript(()=>{window.HelpAuraGoogle={open(value){window.challengeSent=value}}})
   await page.route('**/*',async route=>{
     const req=route.request()
     if(req.url()==='https://test.invalid/')return route.fulfill({body:html,contentType:'text/html'})
     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,content-type,authorization','access-control-allow-methods':'POST,OPTIONS'}
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
+    if(offline){
+      const action=req.postDataJSON()?.p_action
+      if(action!=='sync')attempts.push(action||req.url())
+      return route.abort()
+    }
     if(req.url()===origin+'/auth/v1/token?grant_type=pkce')return route.fulfill({headers,json:{
-      access_token:'simulated-'+n,expires_in:3600,user:{email:'test'+n+'@example.org',id:user(n),
+      access_token:'simulated-'+n,refresh_token:'fixture-'+n,expires_in:3600,user:{email:'test'+n+'@example.org',id:user(n),
       email_confirmed_at:'2026-01-01',identities:[{provider:'google'}]}}})
     if(req.url()!==origin+'/rest/v1/rpc/helpaura_work')return route.abort()
     try{
@@ -162,49 +175,49 @@ try{
   await p.locator('.job').filter({hasText:'Burst pipe'}).getByText('Start journey').click()
   await p.getByText('Mark complete').click()
   await c.locator('.job').filter({hasText:'Burst pipe'}).getByText('Completed').waitFor()
-  // Both roles must confirm, and the server can only remove its caller.
-  const confirm={confirmation:'delete'}
-  assert.throws(()=>worker('delete_account',{}))
-  assert.throws(()=>worker('delete_account',{...confirm,uid:user(1)}))
-  assert.equal(worker('delete_account',confirm).blocked,true)
-  assert.equal(customer('delete_account',confirm).blocked,true)
-  await click(p,'tab:profile')
-  await click(p,'modal:delete')
-  await p.fill('[name=confirmation]','delete')
-  await submit(p,'delete-account')
-  await p.getByText(/Complete or cancel accepted bookings before/).waitFor()
-  await p.getByText('Keep my account').click()
-  worker('depart',{id})
-  worker('complete',{id})
-  worker('depart',{id:direct.id})
-  worker('complete',{id:direct.id})
-  const pending={...direct,id:'8'.repeat(32),schedule:{...post.schedule,rate:450}}
-  customer('post',pending)
-  const extra={...post,id:'9'.repeat(32)}
-  customer('post',extra)
-  worker('bid',{id:extra.id,bid:'7'.repeat(32),rate:550})
-  async function remove(page){
+  // Simulate loss of connectivity while both accounts still have active work.
+  // A local removal must succeed without any RPC, auth logout or token refresh.
+  const files=page=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('hepaura-media')
+    open.onerror=()=>reject(open.error)
+    open.onsuccess=()=>{
+      const read=open.result.transaction('files').objectStore('files').getAllKeys()
+      read.onsuccess=()=>resolve(read.result)
+      read.onerror=()=>reject(read.error)
+      open.result.close()
+    }
+  }))
+  const snapshot=()=>sql("select "+['auth.users','helpaura_private.pilot_members','helpaura_private.pilot_jobs',
+    'helpaura_private.pilot_workers','helpaura_private.pilot_media'].map(table=>
+    "(select md5(jsonb_agg(to_jsonb(r) order by to_jsonb(r))::text) from "+table+" r)").join(','))
+  async function remove(page,n){
     await click(page,'tab:profile')
-    await click(page,'modal:delete')
-    await page.fill('[name=confirmation]','delete')
-    await submit(page,'delete-account')
+    await click(page,'modal:remove')
+    await page.getByText(/stay on the server/).waitFor()
+    await page.getByText('Keep on this device').click()
+    const initial=await files(page)
+    assert.ok(initial.some(k=>k.startsWith('refresh:')))
+    if(n===2)assert.ok(initial.some(k=>k.startsWith('proof:')))
+    await click(page,'modal:remove')
+    await page.fill('[name=confirmation]','remove')
+    await submit(page,'remove-profile')
     await page.locator('.intro').waitFor()
-    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('sample.pdf')),false)
+    assert.equal((await files(page)).some(k=>/^(refresh|proof):/.test(k)),false)
+    const storage=await page.evaluate(()=>JSON.stringify(localStorage))
+    assert.ok(!storage.includes('sample.pdf')&&!storage.includes(user(n)))
+    if(n===2)assert.ok(storage.includes(user(3)))
+    await page.reload()
+    await page.locator('.intro').waitFor()
   }
-  await remove(p)
-  assert.throws(()=>worker())
-  assert.ok(customer().jobs.find(j=>j.id===pending.id).cancelled)
-  assert.equal(customer().jobs.find(j=>j.id===id).quotes.find(q=>q.id===bid).name,'Former provider')
-  assert.equal(customer().jobs.find(j=>j.id===extra.id).quotes.length,0)
-  assert.throws(()=>customer('media',{file:chatFile}))
-  assert.throws(()=>second('media',{file:created.photo}))
-  assert.ok(!second().jobs.some(j=>j.id===direct.id||j.id===urgent.id))
-  await remove(c)
-  assert.throws(()=>customer())
-  assert.equal(sql('select count(*) from helpaura_private.pilot_media'),'0')
-  assert.equal(sql('select count(*) from auth.users'),'2')
-  assert.equal(sql('select count(*) from helpaura_private.pilot_members'),'1')
-  console.log('PASS self-only deletion, confirmation, active work, closed-job privacy and media cleanup')
+  offline=true
+  const before=snapshot()
+  await remove(p,2)
+  await remove(c,1)
+  assert.deepEqual(attempts,[])
+  assert.equal(snapshot(),before)
+  assert.equal(customer('media',{file:chatFile}).media,voice)
+  assert.equal(customer('media',{file:created.photo}).media,photo)
+  console.log('PASS both roles remove local credentials and documents offline, all shared records preserved')
   assert.deepEqual(errors,[])
   console.log('PASS two signed-in browser sessions backed by PostgreSQL: alert, receipt, two live emergency quotes, choice and completion')
 }finally{await browser.close()}

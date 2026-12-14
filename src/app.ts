@@ -1,6 +1,6 @@
 import { connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced } from './motion.ts'
-import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
+import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, forgetLogin, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
 import { mountPager } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
@@ -11,7 +11,7 @@ import { idTypes, weekdays, proofTypes } from './views.ts'
 import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
-import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
+import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
 import { postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
 
 import { quote, durationText, expiration, refundFor } from './pricing.ts'
@@ -101,7 +101,7 @@ function flash(message:string){
   hideToast=window.setTimeout(()=>toast.textContent='',2700)
 }
 function closeSheet(){
-  if(sheet.querySelector('#delete-account[data-pending]')&&current())return
+  if(sheet.querySelector('#remove-profile[data-pending]')&&current())return
   if(['pair','manual-pair'].includes(ui.modal)&&!paired)leavePair()
   if(sheet.open){closeCamera();if(sheet.querySelector('[data-busy]'))stopRecording();sheet.close()}
   ui.modal=''
@@ -192,12 +192,15 @@ function disconnectPair(){
   location.reload()
 }
 function start(user?:Account){
-  postDraft=undefined
-  draftScroll=listScroll=0
   if(!user&&sharedWork)leaveCloud()
   if(!user)signOutCode()
   else resetCode()
   if(!user&&paired)return disconnectPair()
+  showStart(user)
+}
+function showStart(user?:Account){
+  postDraft=undefined
+  draftScroll=listScroll=0
   endCall()
   db.session=user?.id||''
   migrate()
@@ -645,39 +648,32 @@ document.addEventListener('submit',async e=>{
     return
   }
   const u=current(), p=selected()
-  if(form.id==='delete-account'){
-    if(ui.modal!=='delete'||!sheet.open||data.get('confirmation')!=='delete')return error('Type delete exactly to continue.')
+  if(form.id==='remove-profile'){
+    if(ui.modal!=='remove'||!sheet.open||data.get('confirmation')!=='remove')return error('Type remove exactly to continue.')
     if(paired)return disconnectPair()
-    const remote=sharedWork
-    const profiles=remote?db.users.filter(a=>a.verifiedId===u.verifiedId):[u]
-    const docs=profiles.flatMap(a=>a.documents||[])
-    const old=db.jobs.slice()
+    const profiles=u.verifiedId?db.users.filter(a=>a.verifiedId===u.verifiedId):[u]
+    const localJobs=sharedWork?[]:db.jobs.slice()
     form.dataset.pending='yes'
     const buttons=sheet.querySelectorAll('button')
     buttons.forEach(b=>b.disabled=true)
     const submit=form.querySelector('button[type=submit]')!
-    submit.textContent='Deleting…'
+    submit.textContent='Removing…'
     try{
-      if(remote){
-        await cloudAction('delete_account',{confirmation:'delete'})
-        leaveCloud(true)
-      }
-      let cleanupFailed=false
-      try{await removeProofs(docs)}catch{
-        if(!remote)throw Error('Could not remove documents. Try again.')
-        cleanupFailed=true
-      }
-      for(const profile of profiles)removeAccount(profile)
-      if(!remote)deleteMedia(old.filter(j=>!db.jobs.includes(j)))
+      await removeProofs(profiles.flatMap(a=>a.documents||[]))
+      // Drop shared snapshots and the saved credential without posting presence or revoking the session.
+      if(sharedWork)leaveCloud(false)
+      await forgetLogin()
+      for(const profile of profiles)removeDeviceProfile(profile)
+      deleteMedia(localJobs.filter(j=>!db.jobs.includes(j)))
       delete form.dataset.pending
-      start()
-      flash(cleanupFailed?'Account deleted. Clear app storage to remove remaining files.':'Account deleted')
-    }catch(e){
-      error((e as Error).message)
+      showStart()
+      flash(save()?'Removed from this device':'Could not clear stored profiles. Check your device storage.')
+    }catch{
+      error('Could not clear local files. Check your device storage and try again.')
     }finally{
       delete form.dataset.pending
       buttons.forEach(b=>b.disabled=false)
-      submit.textContent='Delete my account'
+      submit.textContent='Remove from this device'
     }
     return
   }

@@ -105,7 +105,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.15</p></main>`
+      <p class="note">HelpAura 1.16</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -406,7 +406,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.15</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.16</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -490,19 +490,19 @@ function profile(){
   ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind===proofTypes[0]&&u.idType?u.idType:d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
   ${themeSwitch()}<div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
+  ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
   ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+'<span class="line badge">'+icon('Pencil',15)+' Edit</span>','card line profile-link','Edit profile')}
   ${themeSwitch()}<div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
+  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
   if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${esc(p.name)}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
-  if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
+  if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>You can remove your local profile from this device. Clearing app storage removes all profiles.</p>'
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
-  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Identity and training documents stay on this device. Delete account affects both roles. Files on other devices must be cleared on those devices.</p>'
+  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Identity and training documents stay on this device. Removing this login clears both local profiles and documents on this device. Shared records and other devices are unaffected.</p>'
   else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
   if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
@@ -626,17 +626,17 @@ export function sheetView(){
   const u=current(), p=selected()
   let title='',body=''
   switch(ui.modal){
-    case 'delete':{
-      title='Delete account?'
-      const explanation=sharedWork?'This deletes your login for both roles, pilot membership, requests and attachments, and profiles and files on this device. Other customers keep their booking history. Complete or cancel accepted bookings first. Rejoining requires a new invitation.':paired?'This ends the temporary test and clears the test profiles and files on this device.':
+    case 'remove':{
+      title='Remove from this device?'
+      const explanation=sharedWork?'You’ll be signed out. This removes both local profiles and documents for this login from this device. Your HelpAura account, bookings, messages and attachments stay on the server. You can sign in again. Providers will need to register again here.':paired?'This ends the temporary test and clears the test profiles and files on this device.':
         'This removes your profile, documents, requests and messages from this device.'
-      body=`<form id="delete-account">
-        <p>${explanation} This cannot be undone.</p>
-        <label><span>Type <strong>delete</strong> to confirm</span>
+      body=`<form id="remove-profile">
+        <p>${explanation}</p>
+        <label><span>Type <strong>remove</strong> to confirm</span>
           <input name="confirmation" autocomplete="off" autocapitalize="none" spellcheck="false" required>
         </label>
-        ${submit('Delete my account','red')}
-        ${button('close','Keep my account','primary outline wide','','autofocus')}
+        ${submit('Remove from this device','red')}
+        ${button('close','Keep on this device','primary outline wide','','autofocus')}
       </form>`
       break
     }

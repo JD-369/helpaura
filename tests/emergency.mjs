@@ -61,10 +61,10 @@ try{
   await click('close')
   for(const role of ['customer','provider']){
     if(role==='provider'){await click('swap');await click('tab:profile')}
-    await click('modal:delete')
-    await page.locator('#sheet[open] #delete-account').waitFor()
-    await page.getByText('Keep my account').click()
+    await click('modal:remove')
+    await page.locator('#sheet[open] #remove-profile').waitFor()
+    await page.getByText('Keep on this device').click()
   }
   assert.deepEqual(errors,[])
-  console.log('PASS camera consent, swipes, draft retention, emergency submission, profile edit and both deletion dialogs')
+  console.log('PASS camera consent, swipes, draft retention, emergency submission, profile edit and both device removal dialogs')
 }finally{await browser.close()}
