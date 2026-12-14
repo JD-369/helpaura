@@ -67,7 +67,7 @@ try{
   await click('resend')
   await page.getByText('New code sent').waitFor()
   await fill('code','248391');await submit()
-  await page.locator('[data-act=online]').waitFor()
+  await page.locator('#register').waitFor()
   assert.deepEqual(sent.at(-1).body,{type:'sms',phone:'+919876543210',token:'248391'})
   assert.equal(sent.filter(s=>s.path==='logout').length,1)
   assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('test-session-token')),false)

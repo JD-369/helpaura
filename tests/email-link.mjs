@@ -74,7 +74,7 @@ try{
   await page.reload()
   await page.locator('.intro').waitFor()
   await deliver()
-  await page.locator('[data-act=online]').waitFor()
+  await page.locator('#register').waitFor()
   assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('fake-session-token')||Object.keys(localStorage).some(k=>k.startsWith('helpaura.login.'))),false)
   await page.reload()
   const count=requests.length

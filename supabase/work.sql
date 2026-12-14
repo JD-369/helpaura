@@ -1,10 +1,10 @@
 -- Shared pilot for confirmed Supabase users. Enrol testers privately, never from the app.
 create schema if not exists helpaura_private;
-create table helpaura_private.pilot_members (
+create table if not exists helpaura_private.pilot_members (
   email text primary key check(email=lower(trim(email))),
   enabled boolean not null default true
 );
-create table helpaura_private.pilot_workers (
+create table if not exists helpaura_private.pilot_workers (
   uid uuid primary key references auth.users(id) on delete cascade,
   handle uuid unique not null default gen_random_uuid(),
   label text not null,
@@ -12,7 +12,7 @@ create table helpaura_private.pilot_workers (
   online boolean not null default false,
   seen timestamptz not null default now()
 );
-create table helpaura_private.pilot_jobs (
+create table if not exists helpaura_private.pilot_jobs (
   id text primary key check(id ~ '^[a-f0-9]{32}$'),
   customer uuid not null references auth.users(id) on delete cascade,
   target uuid references helpaura_private.pilot_workers(handle),
@@ -20,15 +20,27 @@ create table helpaura_private.pilot_jobs (
   receipts jsonb not null default '{}',
   body jsonb not null
 );
-create index pilot_customer on helpaura_private.pilot_jobs(customer);
-create index pilot_target on helpaura_private.pilot_jobs(target);
+create index if not exists pilot_customer on helpaura_private.pilot_jobs(customer);
+create index if not exists pilot_target on helpaura_private.pilot_jobs(target);
 alter table helpaura_private.pilot_members enable row level security;
 alter table helpaura_private.pilot_jobs enable row level security;
 alter table helpaura_private.pilot_workers enable row level security;
 revoke all on helpaura_private.pilot_members,helpaura_private.pilot_workers,helpaura_private.pilot_jobs
   from public,anon,authenticated;
 
-create function helpaura_private.run_work(p_role text, p_action text, p_payload jsonb, p_revision bigint)
+-- Only attachment IDs travel in snapshots. The same participant checks are
+-- applied when fetching bytes, including reassignment and expiry.
+alter table helpaura_private.pilot_workers add column if not exists profile jsonb not null default '{}';
+create table if not exists helpaura_private.pilot_media (
+  id uuid primary key default gen_random_uuid(),
+  job text not null references helpaura_private.pilot_jobs(id) on delete cascade,
+  content text not null check (octet_length(content) between 24 and 2400000)
+);
+create index if not exists pilot_media_job on helpaura_private.pilot_media(job);
+alter table helpaura_private.pilot_media enable row level security;
+revoke all on helpaura_private.pilot_media from public,anon,authenticated;
+
+create or replace function helpaura_private.run_work(p_role text, p_action text, p_payload jsonb, p_revision bigint)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := auth.uid();
@@ -51,23 +63,61 @@ declare
   total numeric;
   fee numeric;
   items jsonb;
+  files jsonb := '{}';
+  kind text;
+  attachment text;
+  profile_input jsonb;
 begin
   if actor is null or not exists (
     select 1 from auth.users a join helpaura_private.pilot_members m on m.email=lower(a.email)
     where a.id=actor and a.email_confirmed_at is not null and m.enabled
   ) then raise exception 'Pilot access required' using errcode='42501'; end if;
   if p_role is null or p_role not in ('customer','provider') or p_action is null
-    or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length(p_payload::text)>12000
+    or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length((p_payload-'photo'-'voice')::text)>12000
     then raise exception 'Invalid request'; end if;
 
+  if p_action='media' then
+    select f.content into attachment from helpaura_private.pilot_media f
+      join helpaura_private.pilot_jobs b on b.id=f.job
+      where f.id=(p_payload->>'file')::uuid and
+        ((not worker and b.customer=actor) or (worker and exists (
+          select 1 from helpaura_private.pilot_workers w where w.uid=actor and w.online
+          and (b.target=w.handle or (b.target is null and not (b.body ? 'cancelled')))
+        ))) and (b.body ?| array['assigned','cancelled'] or coalesce((b.body->>'expiresAt')::bigint,ts+1)>ts);
+    if attachment is null then raise exception 'Attachment unavailable' using errcode='42501'; end if;
+    return jsonb_build_object('revision',0,'jobs',null,'media',attachment);
+  end if;
+  foreach kind in array array['photo','voice'] loop
+    if p_payload ? kind then
+      attachment:=p_payload->>kind;
+      if attachment is null or octet_length(attachment)>2400000
+        or (p_action<>'post' and not (p_action='message' and kind='voice'))
+        or (kind='photo' and left(attachment,27)<>'data:image/jpeg;base64,/9j/')
+        or (kind='voice' and left(attachment,80) !~ '^data:audio/(mp4|webm|ogg)(;codecs=[a-z0-9."_-]+)?;base64,')
+        or split_part(attachment,',',3)<>'' or length(attachment)-length(replace(attachment,',',''))<>1
+        or length(decode(split_part(attachment,',',2),'base64'))<4
+        then raise exception 'Invalid attachment'; end if;
+      files:=files||jsonb_build_object(kind,gen_random_uuid());
+    end if;
+  end loop;
   if worker then
     if coalesce(label_input,'')='' then label_input:='Service provider'; end if;
     if coalesce(trade_input,'') !~ '^[a-zA-Z0-9_-]{1,40}$' then trade_input:='plumber'; end if;
     insert into helpaura_private.pilot_workers(uid,label,trade)
       values(actor,label_input,trade_input) on conflict(uid) do nothing;
     select * into me from helpaura_private.pilot_workers where uid=actor for update;
-    if p_action='sync' and (me.seen < now()-interval '8 seconds' or me.label<>label_input or me.trade<>trade_input) then
-      update helpaura_private.pilot_workers set seen=now(),label=label_input,trade=trade_input
+    profile_input:=me.profile;
+    if p_action='sync' and jsonb_typeof(p_payload->'trades')='array' then
+      if jsonb_array_length(p_payload->'trades') not between 1 and 14 or exists (
+        select from jsonb_array_elements_text(p_payload->'trades') x where coalesce(x,'') !~ '^[a-zA-Z0-9_-]{1,40}$'
+      ) then raise exception 'Invalid services'; end if;
+      price:=coalesce(round((p_payload->>'hourly')::numeric,2),350);
+      if price not between 0.01 and 9999999 then raise exception 'Invalid rate'; end if;
+      profile_input:=jsonb_build_object('trades',p_payload->'trades','hourly',price,
+        'city',left(p_payload->>'city',100),'about',left(p_payload->>'about',600),'hours',left(p_payload->>'hours',80));
+    end if;
+    if p_action='sync' and (me.profile<>profile_input or me.seen < now()-interval '8 seconds' or me.label<>label_input or me.trade<>trade_input) then
+      update helpaura_private.pilot_workers set seen=now(),label=label_input,trade=trade_input,profile=profile_input
         where uid=actor returning * into me;
     end if;
   end if;
@@ -103,12 +153,13 @@ begin
         select w.handle into recipient from helpaura_private.pilot_workers w
           join auth.users a on a.id=w.uid join helpaura_private.pilot_members m on m.email=lower(a.email)
           where w.handle=(p_payload->>'providerId')::uuid and w.online and w.seen>now()-interval '25 seconds'
-            and m.enabled and a.email_confirmed_at is not null and w.trade=j->>'category' and price=350;
+            and m.enabled and a.email_confirmed_at is not null and (w.trade=j->>'category' or w.profile->'trades' ? (j->>'category'))
+            and price=coalesce((w.profile->>'hourly')::numeric,350);
         if recipient is null then raise exception 'Provider unavailable'; end if;
         j:=j||jsonb_build_object('providerId',recipient);
       end if;
     end if;
-    insert into helpaura_private.pilot_jobs(customer,id,target,body) values(actor,jid,recipient,j);
+    insert into helpaura_private.pilot_jobs(customer,id,target,body) values(actor,jid,recipient,j||files);
   else
     select * into work from helpaura_private.pilot_jobs where id=jid and
       ((not worker and customer=actor) or (worker and (target is null or target=me.handle))) for update;
@@ -152,13 +203,16 @@ begin
       fee:=case when j ? 'departed' then round(total*0.75,2) else 0 end;
       j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',p_payload->>'reason','at',ts,
         'deduction',fee,'refund',total-fee));
-    elsif p_action='message' and j ? 'assigned' and length(trim(p_payload->>'text')) between 1 and 600
+    elsif p_action='message' and j ? 'assigned' and (length(trim(p_payload->>'text')) between 1 and 600 or (files ? 'voice' and p_payload->>'text'=''))
       and coalesce(jsonb_array_length(j->'messages'),0)<100 then
       j:=j||jsonb_build_object('messages',coalesce(j->'messages','[]'::jsonb)||
-        jsonb_build_array(jsonb_build_object('sender',p_role,'text',p_payload->>'text')));
+        jsonb_build_array(jsonb_build_object('sender',p_role,'text',p_payload->>'text')||files));
     else raise exception 'Action unavailable or status changed'; end if;
     update helpaura_private.pilot_jobs set body=j,target=work.target,receipts=work.receipts where id=jid;
   end if;
+
+  insert into helpaura_private.pilot_media(id,job,content)
+    select value::uuid,jid,p_payload->>key from jsonb_each_text(files);
 
   -- Redact addresses until acceptance. A worker sees only their own quotes and alert receipts.
   select coalesce(jsonb_agg(
@@ -174,7 +228,7 @@ begin
       (worker and (b.target=me.handle or (b.target is null and not (b.body ? 'cancelled')))))
       and (b.body ?| array['assigned','cancelled'] or coalesce((b.body->>'expiresAt')::bigint,ts+1)>ts);
   if not worker then
-    select coalesce(jsonb_agg(jsonb_build_object('id',w.handle,'name',w.label,'trade',w.trade,
+    select coalesce(jsonb_agg(w.profile||jsonb_build_object('id',w.handle,'name',w.label,'trade',w.trade,
       'available',w.online and w.seen>now()-interval '25 seconds') order by w.handle),'[]'),
       coalesce(bool_or(w.online and w.seen>now()-interval '25 seconds'),false)
       into roster,connected from helpaura_private.pilot_workers w
@@ -191,7 +245,7 @@ end $$;
 revoke all on function helpaura_private.run_work(text,text,jsonb,bigint) from public,anon,authenticated;
 grant usage on schema helpaura_private to authenticated;
 grant execute on function helpaura_private.run_work(text,text,jsonb,bigint) to authenticated;
-create function public.helpaura_work(p_role text,p_action text,p_payload jsonb default '{}',p_revision bigint default -1)
+create or replace function public.helpaura_work(p_role text,p_action text,p_payload jsonb default '{}',p_revision bigint default -1)
 returns jsonb language sql security invoker set search_path = '' as $api$
   select helpaura_private.run_work(p_role,p_action,p_payload,p_revision)
 $api$;

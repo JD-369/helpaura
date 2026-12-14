@@ -19,9 +19,9 @@ if(platform==='android'){
             </intent-filter>`]
   ])
   insert('android/app/src/main/AndroidManifest.xml','</manifest>',
-    ['INTERNET','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','RECORD_AUDIO','MODIFY_AUDIO_SETTINGS'].map(name=>[
+    ['INTERNET','ACCESS_COARSE_LOCATION','ACCESS_FINE_LOCATION','RECORD_AUDIO','CAMERA','MODIFY_AUDIO_SETTINGS'].map(name=>[
       'android.permission.'+name,'    <uses-permission android:name="android.permission.'+name+'"/>'
-    ]).concat([['android.hardware.microphone','    <uses-feature android:name="android.hardware.microphone" android:required="false"/>']]))
+    ]).concat([['android.hardware.camera','    <uses-feature android:name="android.hardware.camera" android:required="false"/>'],['android.hardware.microphone','    <uses-feature android:name="android.hardware.microphone" android:required="false"/>']]))
 }else if(platform==='ios'){
   const path='ios/App/App/Info.plist'
   let xml=readFileSync(path,'utf8')
@@ -30,6 +30,7 @@ if(platform==='android'){
   const additions=[
     ['NSLocationWhenInUseUsageDescription','Find the current city and address when you request autofill.'],
     ['NSMicrophoneUsageDescription','Record job descriptions and voice messages, or talk during an accepted booking.'],
+    ['NSCameraUsageDescription','Take a photo to attach to your service request.'],
     ['NSPhotoLibraryUsageDescription','Choose a photo to attach to your service request.'],
     ['NSLocalNetworkUsageDescription','Connect directly to the other device during a paired demo.']
   ].filter(([key])=>!xml.includes('<key>'+key+'</key>'))

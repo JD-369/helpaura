@@ -135,9 +135,9 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         notifyAuth();
     }
-    private PermissionRequest pendingMic;
+    private PermissionRequest pendingCapture;
     private ValueCallback<Uri[]> photoCallback;
-    private static final int MICROPHONE = 10, PICK_IMAGE = 11, LOCATION = 12;
+    private static final int CAPTURE_PERMISSION = 10, PICK_IMAGE = 11, LOCATION = 12;
     private GeolocationPermissions.Callback positionCallback;
     private String positionOrigin;
 
@@ -188,11 +188,11 @@ public final class MainActivity extends Activity {
             resolvePosition(hasLocation());
             return;
         }
-        if (code != MICROPHONE || pendingMic == null) return;
-        PermissionRequest request = pendingMic;
-        pendingMic = null;
+        if (code != CAPTURE_PERMISSION || pendingCapture == null) return;
+        PermissionRequest request = pendingCapture;
+        pendingCapture = null;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && trusted(request)) {
-            request.grant(new String[]{ PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+            request.grant(request.getResources());
         } else request.deny();
     }
 
@@ -286,20 +286,23 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPermissionRequest(PermissionRequest request) {
                 String[] resources = request.getResources();
-                if (!trusted(request) || resources.length != 1 || pendingMic != null
-                        || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])) {
+                if (!trusted(request) || resources.length != 1 || pendingCapture != null
+                        || !(PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resources[0])
+                            || PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0]))) {
                     request.deny();
                     return;
                 }
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                String permission = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])
+                        ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
+                if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
                     request.grant(new String[]{ PermissionRequest.RESOURCE_AUDIO_CAPTURE });
                 } else {
-                    pendingMic = request;
-                    requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, MICROPHONE);
+                    pendingCapture = request;
+                    requestPermissions(new String[]{ permission }, CAPTURE_PERMISSION);
                 }
             }
             @Override public void onPermissionRequestCanceled(PermissionRequest request) {
-                if (pendingMic == request) pendingMic = null;
+                if (pendingCapture == request) pendingCapture = null;
             }
         });
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(getAssets().open("auth-origin.txt")))) {
@@ -345,7 +348,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onDestroy() {
         if (photoCallback != null) photoCallback.onReceiveValue(null);
-        if (pendingMic != null) pendingMic.deny();
+        if (pendingCapture != null) pendingCapture.deny();
         resolvePosition(false);
         stopExchange();
         web.destroy();

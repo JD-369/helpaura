@@ -1,5 +1,6 @@
 import { sendPair } from './pair.ts'
-import { paired, uid, type Job } from './model.ts'
+import { sharedFile } from './cloud.ts'
+import { sharedWork, paired, uid, type Job } from './model.ts'
 import { icon, button } from './views.ts'
 
 const temporary=new Map<string,Blob>()
@@ -11,7 +12,7 @@ export function receiveMedia(id:string,data:unknown){
   temporary.set(id,new Blob([bytes],{type:parts[0].slice(5).split(';')[0]}))
 }
 let mediaDB:Promise<IDBDatabase>|undefined
-function openMedia(){
+export function openMedia(){
   if(!mediaDB)mediaDB=new Promise((resolve,reject)=>{
     const r=indexedDB.open('hepaura-media',1)
     r.onupgradeneeded=()=>r.result.createObjectStore('files')
@@ -26,7 +27,7 @@ export function draft(form:HTMLFormElement){
   if(!drafts.has(form))drafts.set(form,{})
   return drafts.get(form)!
 }
-async function mediaTransaction(fn:(store:IDBObjectStore)=>void){
+export async function mediaTransaction(fn:(store:IDBObjectStore)=>void){
   const db=await openMedia()
   await new Promise<void>((resolve,reject)=>{
     const tx=db.transaction('files','readwrite')
@@ -34,6 +35,21 @@ async function mediaTransaction(fn:(store:IDBObjectStore)=>void){
     tx.onabort=()=>reject(tx.error)
     fn(tx.objectStore('files'))
   })
+}
+export async function sharedDraft(form:HTMLFormElement){
+  const files:{voice?:string,photo?:string}={}
+  for(const kind of ['photo','voice'] as const){
+    const file=draft(form)[kind]
+    if(!file)continue
+    if(file.size>1799900)throw Error('Attachment too large. Try a smaller photo or shorter recording.')
+    files[kind]=await new Promise<string>((resolve,reject)=>{
+      const reader=new FileReader()
+      reader.onload=()=>resolve(String(reader.result))
+      reader.onerror=()=>reject(Error('Could not read the attachment.'))
+      reader.readAsDataURL(file)
+    })
+  }
+  return files
 }
 export async function persistDraft(form:HTMLFormElement){
   const media=draft(form)
@@ -62,6 +78,7 @@ export async function persistDraft(form:HTMLFormElement){
   return ids
 }
 export function deleteMedia(jobs:Job[]){
+  if(sharedWork)return
   const ids=jobs.flatMap(j=>[j.voice,j.photo,...(j.messages||[]).map(m=>m.voice)]).filter(Boolean)
   if(paired){ids.forEach(id=>temporary.delete(id!));return}
   if(ids.length)void mediaTransaction(store=>ids.forEach(id=>store.delete(id!))).catch(()=>{})
@@ -78,6 +95,13 @@ export function refreshMedia(){
   document.querySelectorAll<HTMLMediaElement|HTMLImageElement>('[data-media]:not([data-ready])').forEach(async el=>{
     el.dataset.ready='yes'
     try{
+      if(sharedWork){
+        const data=await sharedFile(el.dataset.media!)
+        if(!el.isConnected)return
+        const [header,base64]=data.split(',')
+        attach(el,new Blob([Uint8Array.from(atob(base64),x=>x.charCodeAt(0))],{type:header.slice(5).split(';')[0]}))
+        return
+      }
       if(paired){
         const blob=temporary.get(el.dataset.media!)
         if(blob)attach(el,blob)
@@ -99,7 +123,7 @@ export function previewDraft(form:HTMLFormElement,kind:'photo'|'voice'){
   const file=draft(form)[kind]
   area.innerHTML=''
   section.querySelector('.media-status')!.textContent=''
-  const upload=section.querySelector<HTMLElement>('.upload')
+  const upload=section.querySelector<HTMLElement>('.photo-actions')
   if(upload)upload.hidden=!!file
   if(file){
     area.innerHTML=(kind==='photo'?'<img alt="Issue preview" class="attached">':'<audio controls aria-label="Review recording"></audio>')+
@@ -206,3 +230,59 @@ export async function removeProofs(files:{id:string}[]){
     for(const entry of files)store.delete('proof:'+entry.id)
   })
 }
+
+let camera:{form:HTMLFormElement,stream?:MediaStream}|undefined
+export function closeCamera(){
+  if(!camera)return
+  const {form,stream}=camera
+  camera=undefined
+  form.querySelector('.photo-input .media-status')!.textContent=''
+  stream?.getTracks().forEach(track=>track.stop())
+  const panel=form.querySelector<HTMLElement>('.camera-view')!
+  panel.hidden=true
+  panel.querySelector('video')!.srcObject=null
+  delete panel.dataset.busy
+  form.querySelector<HTMLElement>('.photo-actions')!.hidden=!!draft(form).photo
+}
+export async function startCamera(form:HTMLFormElement){
+  closeCamera()
+  const panel=form.querySelector<HTMLElement>('.camera-view')!
+  const video=panel.querySelector('video')!
+  const status=form.querySelector('.photo-input .media-status')!
+  const active:NonNullable<typeof camera>={form}
+  camera=active
+  panel.hidden=false
+  panel.dataset.busy='yes'
+  form.querySelector<HTMLElement>('.photo-actions')!.hidden=true
+  status.textContent='Opening camera…'
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1440}},audio:false})
+    if(camera!==active||!form.isConnected){stream.getTracks().forEach(t=>t.stop());return}
+    camera.stream=stream
+    video.srcObject=stream
+    await video.play()
+    status.textContent=''
+  }catch{
+    if(camera!==active)return
+    closeCamera()
+    status.textContent='Camera unavailable. Allow camera access or choose a photo from Gallery.'
+  }
+}
+export async function capturePhoto(form:HTMLFormElement){
+  const video=form.querySelector('video')!
+  const active=camera
+  if(!active||active.form!==form||!video.videoWidth)return
+  const canvas=document.createElement('canvas')
+  const factor=Math.min(1,1440/Math.max(video.videoWidth,video.videoHeight))
+  canvas.width=Math.round(video.videoWidth*factor)
+  canvas.height=Math.round(video.videoHeight*factor)
+  canvas.getContext('2d')!.drawImage(video,0,0,canvas.width,canvas.height)
+  const blob=await new Promise<Blob|null>(ok=>canvas.toBlob(ok,'image/jpeg',0.84))
+  if(camera!==active)return
+  closeCamera()
+  if(!blob){form.querySelector('.photo-input .media-status')!.textContent='Could not capture the photo. Try again.';return}
+  draft(form).photo=blob
+  previewDraft(form,'photo')
+}
+window.addEventListener('pagehide',closeCamera)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)closeCamera()})

@@ -7,6 +7,7 @@ export type Review = {
 }
 
 export type Provider = {
+  trades?: string[]
   id: string
   name: string
   job: string

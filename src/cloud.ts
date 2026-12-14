@@ -1,9 +1,9 @@
-import { workSession } from './otp.ts'
+import { workSession, refreshBearer } from './otp.ts'
 import { providers, categories } from './data.ts'
 import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
 type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role}
-type Snapshot={workers?:{id:string,name:string,trade:string,available:boolean}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+type Snapshot={media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 const examples=providers.slice()
 let syncNotice='',availableNow=false
 export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
@@ -27,7 +27,9 @@ export function cloudStatus(label?:string){
       (availableNow?'Online':'Offline'):(availableNow?'Worker online':'No workers online')))
   }else if(status)status.textContent=label||('Supabase · '+(db.session==='provider'?'Worker':'Worker '+(workerPresent()?'online':'offline')))
 }
-async function cloudRequest(config:CloudConfig,action:string,payload:object,last:number){
+async function cloudRequest(config:CloudConfig,action:string,payload:object,last:number,retry=true):Promise<Snapshot>{
+  if(config.bearer&&config===connection)config.bearer=await refreshBearer(config.bearer)
+  const bearer=config.bearer
   const controller=new AbortController()
   const timeout=window.setTimeout(()=>controller.abort(),12000)
   try{
@@ -37,6 +39,11 @@ async function cloudRequest(config:CloudConfig,action:string,payload:object,last
       signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error'
     })
     if(config.bearer&&res.status===403)throw Error('This account needs pilot access.')
+    if(bearer&&res.status===401&&retry&&config===connection){
+      config.bearer=await refreshBearer(bearer,true)
+      if(config!==connection)throw Error('Disconnected.')
+      return cloudRequest(config,action,payload,last,false)
+    }
     if(config.bearer&&res.status===401)throw Error('Session expired. Log in again.')
     if(res.status===404)throw Error('Run the HelpAura setup SQL in this project first.')
     if(res.status===401||res.status===403)throw Error('Check the publishable key and your role’s test code. Codes expire after 7 days.')
@@ -72,9 +79,9 @@ function applySnapshot(data:Snapshot){
       if(data.workers){
         providers.splice(0,providers.length,...data.workers.map(w=>({
           id:w.id,name:w.name,category:w.trade,job:categories.find(c=>c.id===w.trade)?.label||'Service provider',
-          price:350,priceUnit:'hour',location:'HelpAura pilot',distanceKm:0,available:w.available,
-          experienceYears:0,jobsDone:0,verified:false,rating:0,reviewCount:0,skills:[],reviews:[],
-          description:'Book this worker directly or post a request to compare quotes.'
+          trades:w.trades,price:w.hourly||350,priceUnit:'hour',location:w.city||'HelpAura pilot',distanceKm:0,available:w.available,
+          experienceYears:0,jobsDone:0,verified:false,rating:0,reviewCount:0,skills:(w.trades||[]).map(t=>categories.find(c=>c.id===t)?.label||'Other'),reviews:[],
+          description:[w.about,w.hours].filter(Boolean).join(' · ')||'Book this worker directly or post a request to compare quotes.'
         })))
       }
     }
@@ -95,12 +102,29 @@ function applySnapshot(data:Snapshot){
   cloudStatus()
   return changed
 }
+const sharedFiles=new Map<string,Promise<string>>()
+export function sharedFile(file:string){
+  const config=connection
+  if(!config?.bearer)throw Error('Disconnected')
+  if(!sharedFiles.has(file)){
+    if(sharedFiles.size>=16)sharedFiles.delete(sharedFiles.keys().next().value!)
+    const fetchFile=cloudRequest(config,'media',{file},-1).then(data=>{
+      if(config!==connection||!data.media||!/^data:(image\/jpeg|audio\/(webm|ogg|mp4))(;codecs=[a-z0-9."_-]+)?;base64,/.test(data.media))throw Error('Attachment unavailable')
+      return data.media
+    }).catch(e=>{sharedFiles.delete(file);throw e})
+    sharedFiles.set(file,fetchFile)
+  }
+  return sharedFiles.get(file)!
+}
 // Serialize writes with refreshes. A slow poll must never overwrite a newer change.
 export function cloudAction(action:string,payload:object={}){
   const config=connection
   const op=cloudQueue.then(async()=>{
     if(!config||config!==connection)throw Error('Reconnect to Supabase.')
-    const profile=config.bearer?{name:current().name,trade:current().trade}:undefined
+    const u=current()
+    const profile=config.bearer?{name:u.name,trade:u.trade,...(u.registered&&action==='sync'?{
+      trades:u.trades,city:u.city,about:u.about,hourly:u.rate,hours:u.days?.join(', ')+' · '+u.from+'–'+u.to
+    }:{})}:undefined
     const snapshot=await cloudRequest(config,action,{...payload,...profile},revision)
     if(config!==connection)throw Error('Test disconnected.')
     return applySnapshot(snapshot)
@@ -167,6 +191,7 @@ export function leaveCloud(){
   const config=connection
   if(!config)return
   connection=undefined
+  sharedFiles.clear()
   clearTimeout(connectedTimer)
   revision=-1
   if(sharedWork){

@@ -11,8 +11,9 @@ export type Job = {
   photo?:string, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
 }
 export type Account = {
+  registered?:boolean,trades?:string[],days?:string[],from?:string,to?:string,rate?:number,idType?:string,
   about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
-  verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
+  temporarySession?:boolean, verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
   city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
@@ -111,7 +112,7 @@ export function canContact(j:Job|undefined){
 }
 export function canAccept(j:Job,u:Account){
   return u.role==='provider'&&!archived(j)&&!expired(j)&&!j.assigned&&
-    (sharedWork||u.id==='provider'||(!j.providerId&&j.category===u.trade))
+    (sharedWork||u.id==='provider'||(!j.providerId&&(u.trades||[u.trade]).includes(j.category)))
 }
 export function canQuote(j:Job){
   return !j.providerId&&j.owner!=='sample'&&!j.assigned&&!archived(j)&&!expired(j)

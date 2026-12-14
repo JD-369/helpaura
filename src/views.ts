@@ -105,7 +105,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.13</p></main>`
+      <p class="note">HelpAura 1.14</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -132,7 +132,6 @@ function login(){
     </form>`
   const local=`<h1>${create?'Create local profile':'Local sign-in'}</h1><p>Use your on-device test profile.</p>
   <form id="auth">${create?field('name','Full name','Your name','text','maxlength="60" autocomplete="name"'):''}
-  ${create&&pro?`<label>Service you provide<select name="trade">${categories.map(c=>`<option value="${c.id}">${c.label}</option>`).join('')}</select></label>`:''}
   ${field('contact','Phone or email','+91 98765 43210','text','autocomplete="username" maxlength="100" autocapitalize="none"')}
   ${field('password','Password',create?'At least 8 characters':'••••••••','password',`autocomplete="${create?'new':'current'}-password" maxlength="128"`)}
   ${submit(create?'Sign up':'Log in')}</form>
@@ -146,11 +145,11 @@ function login(){
 function card(p:Provider){
   return button('provider:'+p.id,`<span class="row top">${avatar(p.name)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
   <span><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${p.job}</small></span>
-  <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?p.location:p.location+' · '+p.distanceKm+' km'}</span>
+  <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km'}</span>
   <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
 }
 export function results(){
-  const u=current(), filtered=providers.filter(p=>(sharedWork||u.city===locations[0]) && (!ui.category||p.category===ui.category) &&
+  const u=current(), filtered=providers.filter(p=>(sharedWork||u.city===locations[0]) && (!ui.category||p.category===ui.category||p.trades?.includes(ui.category)) &&
     [p.name,p.job,p.location,...p.skills].join(' ').toLowerCase().includes(ui.query.trim().toLowerCase()))
   const title=categories.find(c=>c.id===ui.category)?.label
   return `<div class="row"><h2>${title?title+' services':sharedWork?'Pilot providers':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
@@ -197,20 +196,24 @@ function voiceInput(){
     <div class="preview"></div><small class="media-status" role="status"></small></section>`
 }
 function photoInput(){
-  return `<section class="photo-input"><label class="upload">${icon('ImagePlus',23)}<span>Attach issue photo<small>Choose a photo from this device</small></span>
-    <input type="file" name="photo" accept="image/*" aria-label="Issue photo"></label>
+  return `<section class="photo-input"><strong>Issue photo</strong><div class="photo-actions">
+    ${button('camera',icon('Camera',18)+' Take photo','line mediaBtn')}
+    <label class="upload mediaBtn">${icon('ImagePlus',18)}Gallery
+    <input type="file" name="photo" accept="image/*" aria-label="Issue photo"></label></div>
+    <div class="camera-view" hidden><video autoplay muted playsinline></video>
+    <div class="row">${button('camera-close','Cancel','link')}${button('capture',icon('Camera',18)+' Capture','primary yellow')}</div></div>
     <div class="preview"></div><small class="media-status" role="status"></small></section>`
 }
 function descriptionFields(urgent:boolean,book=false){
   return `<label>${urgent?'What happened?':'Job description'}<textarea name="details" rows="3" ${book?'':'required'} maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'What do you need help with?'}"></textarea></label>
-${inCloud()?'<small>Supabase test · Text only. Use a fictional address.</small>':photoInput()+voiceInput()}`
+${inCloud()&&!sharedWork?'<small>Supabase test · Text only. Use a fictional address.</small>':photoInput()+voiceInput()}`
 }
 function geoAction(){
   return `<div class="geo">${button('locate',icon('MapPin',16)+' Use current location','line link')}
     <small class="geo-status" role="status"></small>
     <small>${androidPreview?'Uses Android location and address lookup.':'Shares coordinates with Photon for address lookup. © OpenStreetMap contributors.'}</small></div>`
 }
-const cityInput=()=>`<label>City and state<input required name="city" list="city-options" maxlength="100" value="${esc(current().city)}"></label>
+const cityInput=(blank=false)=>`<label>City and state<input required name="city" list="city-options" maxlength="100" placeholder="Enter your city and state" value="${blank?'':esc(current().city)}"></label>
   <datalist id="city-options">${locations.map(city=>`<option value="${esc(city)}"></option>`).join('')}</datalist>`
 const addressField=(urgent=false)=>geoAction()+field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)
 const cancelInfo=`<div class="policy">${icon('CircleAlert',17)}<span>${policy}</span></div>`
@@ -231,15 +234,62 @@ function portrait(){
   const u=current()
   return u.portrait?`<span class="avatar"><img alt="Profile photo" src="${esc(u.portrait)}"></span>`:avatar(u.name)
 }
-export const proofTypes=['Government ID','Police clearance certificate (PCC)','Work experience','Achievements']
+export const proofTypes=['Government ID','Police clearance certificate (PCC)','Work experience','Achievements','Diploma or course certificate']
+export const idTypes=['Aadhaar','Driving licence','Voter ID','PAN card','Passport']
+export const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
+const proofHelp='<small>Use sample documents only. Files stay on this device and are marked unverified. PDF, JPG or PNG up to 5 MB each.</small>'
+function proofField(i:number,required=false){
+  const label=proofTypes[i]
+  return `<div class="proof stack">
+    <label class="upload">${icon('FileText',18)}<span>${label}${required?' *':' (optional)'}</span>${icon('Plus',18)}
+    <input type="file" name="proof${i}" aria-label="${label}" ${required?'required':''} accept="image/jpeg,image/png,application/pdf"></label>
+    ${(current().documents||[]).filter(d=>d.kind===label).map(d=>`<label class="line"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
+    <small aria-live="polite"></small></div>`
+}
+function identityFields(register=false){
+  return `${proofHelp}<label>Government ID type<select name="idType" ${register||current().registered?'required':''}>
+    <option value="">Choose ID type</option>${idTypes.map(t=>`<option ${t===current().idType?'selected':''}>${t}</option>`).join('')}</select></label>
+    ${proofField(0,register)}${proofField(1)}`
+}
+function choices(name:string,items:{id:string,label:string}[],checked:string[]){
+  return `<div class="choices ${name}">${items.map(c=>`<label><input type="checkbox" name="${name}" value="${c.id}" ${checked.includes(c.id)?'checked':''}>${c.label}</label>`).join('')}</div>`
+}
+function servicesFields(){
+  const u=current()
+  return `<strong>Job categories</strong><small>Select all services you offer. Customers can see your name, city, services, introduction, working hours and rate.</small>
+  ${choices('trades',categories,u.trades||[])}
+  <label>About your work<textarea required name="about" rows="3" maxlength="600" placeholder="Describe your skills and experience">${esc(u.about||'')}</textarea></label>
+  ${proofField(4)}`
+}
+function hoursFields(){
+  const u=current()
+  return `<strong>Available days</strong>${choices('days',weekdays.map(id=>({id,label:id})),u.days||[])}
+    <div class="pair">${field('from','Start time','','time','value="'+esc(u.from||'09:00')+'"')}${field('to','End time','','time','value="'+esc(u.to||'18:00')+'"')}</div>
+    ${field('rate','Usual hourly rate (optional)','₹ per hour','number',`min="0.01" max="9999999" step="0.01" value="${u.rate||''}"`,false)}
+    <small>If left blank, direct bookings use the pilot rate of ₹350 per hour. You can quote separately for posted jobs.</small>`
+}
+function registration(){
+  const u=current()
+  const steps=[
+    ['Personal details',`${field('name','Full name','Your name','text',`maxlength="48" autocomplete="name" value="${esc(u.name==='Service provider'?'':u.name)}"`)}
+      ${field('phone','Phone number','+91 98765 43210','tel',`maxlength="20" autocomplete="tel" value="${esc(u.phone||'')}"`)}
+      ${field('email','Email address','you@example.com','email',`maxlength="100" autocomplete="email" value="${esc(u.email||'')}"`)}
+      ${geoAction()}${cityInput(true)}
+      ${field('address','Locality (optional)','Area or neighbourhood','text','maxlength="200"',false)}`],
+    ['Document verification',identityFields(true)],
+    ['Work details',servicesFields()],
+    ['Weekly availability',hoursFields()]
+  ]
+  return `<main class="registration">${header('Provider registration','registration-back',button('logout','Log out','link push'))}
+    <form class="inset" id="register" novalidate>
+    <progress value="1" max="4" aria-label="Registration progress"></progress>
+    ${steps.map(([title,body],i)=>`<section class="stack" ${i?'hidden':''}><small>Step ${i+1} of 4</small><h2 tabindex="-1">${title}</h2>${body}</section>`).join('')}
+    ${submit('Continue','yellow')}</form></main>`
+}
 function workFields(){
   const u=current()
-  return `<label>About<textarea name="about" rows="3" maxlength="600" placeholder="Your skills and experience">${esc(u.about||'')}</textarea></label>
-  <h3>Work documents</h3><small>Use sample files only. Saved on this device${paired?' for this session':''}. Uploading a file does not verify it. PDF, JPG or PNG up to 5 MB each.</small>
-  ${proofTypes.map((label,i)=>`<div class="proof stack">
-    <label class="upload">${icon('FileText',18)}<span>${label}</span>${icon('Plus',18)}<input type="file" name="proof${i}" aria-label="${label}" accept="image/jpeg,image/png,application/pdf"></label>
-    ${(u.documents||[]).filter(d=>d.kind===label).map(d=>`<label class="line"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
-    <small aria-live="polite"></small></div>`).join('')}`
+  return `${u.registered?servicesFields()+hoursFields():'<label>About<textarea name="about" rows="3" maxlength="600" placeholder="Your skills and experience">'+esc(u.about||'')+'</textarea></label>'}
+    <h3>Work documents</h3>${identityFields()}${proofField(2)}${proofField(3)}`
 }
 function editProfile(){
   const u=current()
@@ -257,14 +307,14 @@ const mediaTag=(id?:string,photo=false)=>!id?'':photo?
   `<img class="attached" alt="Issue photo" data-media="${esc(id)}">`:
   `<audio controls preload="metadata" aria-label="Voice note" data-media="${esc(id)}"></audio>`
 function contactButtons(j:Job){
-  if(inCloud())return button('thread:'+j.id,icon('MessageCircle',17)+' Chat','line link')
-  if(solo)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line link')
+  if(inCloud()&&!sharedWork)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat','line link')
+  if(solo||sharedWork)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line link')
   return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${button('call:'+j.id,icon('Phone',17)+' Call in app','line')}</div>`
 }
 function thread(j:Job){
   return `<small>${esc(j.title)} · ${jobStatus(j)}</small>
     <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message.</small>'}</div>
-    <form id="thread">${inCloud()?'':voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
+    <form id="thread">${inCloud()&&!sharedWork?'':voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
     <div class="error" role="alert"></div></form>
     ${solo||inCloud()?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
 }
@@ -294,10 +344,10 @@ function detail(){
   const p=selected(), fav=current().favorites.includes(p.id)
   return `<main>${header('Provider profile','back',button('favorite',icon('Heart',20,fav?'fill danger':''),'round',fav?'Remove from favourites':'Add to favourites',`aria-pressed="${fav}"`))}
   <div class="stack spaced inset"><section class="dark profileHero">${avatar(p.name,'large')}<h2 class="line">${esc(p.name)} ${verified(p)}</h2>
-  <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${sharedWork?p.location:p.location+' · '+p.distanceKm+' km away'}</p>
+  <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km away'}</p>
   ${p.pcc?`<div class="pcc line">${icon('ShieldCheck',16)} Police clearance certificate (PCC)</div>`:''}
   ${sharedWork?'':stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
-  <section><h3>About the work</h3><p>${p.description}</p><div class="chips">${p.skills.map(s=>`<span>${s}</span>`).join('')}</div></section>
+  <section><h3>About the work</h3><p>${esc(p.description)}</p><div class="chips">${p.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section>
   ${active?contactButtons(active):`<div class="card row"><div><small>Starting price</small>${price(p)}</div>${sharedWork?'<small>Chat opens after acceptance</small>':button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>`}
   <section class="stack"><div class="row"><h3>Ratings &amp; reviews</h3><span class="line">${rating(p)} (${p.reviewCount})</span></div>
   ${p.reviews.map(r=>`<article class="card"><div class="row"><strong>${r.author}</strong><small>${r.date}</small></div><div class="line stars">${[1,2,3,4,5].map(n=>icon('Star',14,n<=r.rating?'gold fill':'muted')).join('')}</div><p>${r.text}</p></article>`).join('')}</section></div></main>
@@ -333,7 +383,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.13</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.14</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -351,52 +401,56 @@ function post(urgent:boolean){
   if(ui.requests){
     const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!!j.urgent===urgent&&!expired(j))
     if(urgent)jobs.sort((a,b)=>Number(archived(a))-Number(archived(b))||(b.postedAt||0)-(a.postedAt||0))
-    return title+`<div class="stack inset request-list">${jobs.map(j=>jobCard(j,false)).join('')||
+    return title+`<div class="stack inset request-list">
+      ${urgent&&jobs.some(j=>j.id===ui.posted)?`<div class="success sent row"><strong class="line" role="status">${icon('CircleCheck',18)} Priority request saved</strong>${solo?button('swap','Open worker screen','link'):''}</div>`:''}
+      ${jobs.map(j=>jobCard(j,false)).join('')||
       empty(urgent?'Your emergency posts and worker quotes will appear here.':'Your job requests and provider quotes will appear here.')+
       button('new-request',urgent?'Post an emergency':'Post a request',urgent?'primary red':'primary yellow')}</div>`
   }
   const posted=db.jobs.find(j=>j.id===ui.posted)
-  if(posted){
-    const count=canQuote(posted)?posted.quotes?.length||0:0
-    const help=sharedWork?(urgent?'Check My emergencies for worker quotes.':'Shared with pilot providers. Check My requests for quotes.'):
-      paired?(urgent?(solo?'Your test stays on this phone.':'Keep both screens active during the test.'):'Shared with your test worker.'):
-      'Saved to the local provider dashboard. No external provider has been contacted.'
-    return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>${urgent?'Priority request saved':'Job posted'}</h2>
-      ${receipt(posted)}
+  if(posted&&!urgent){
+    const help=sharedWork?'Shared with pilot providers. Check My requests for quotes.':
+      paired?'Shared with your test worker.':'Saved to the local provider dashboard. No external provider has been contacted.'
+    return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>Job posted</h2>
       ${solo?button('swap','Open worker screen','primary yellow wide'):''}
-      <p role="status">${urgent&&count?(count===1?'1 worker sent a quote.':count+' workers sent quotes.'):help}</p>
-      ${button('requests',urgent&&canQuote(posted)?'Open quotes'+(count?' ('+count+')':''):urgent?'View emergency':'View my requests','primary wide')}
+      <p role="status">${help}</p>
+      ${button('requests','View my requests','primary wide')}
       ${button('again','Post another','link')}</div>`
   }
-  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',28)}<h3>Needs fixing right now?</h3><p>${sharedWork?'Online pilot workers can receive this alert while the app is open.':paired?(solo?'This test stays on this phone.':'Shared with your paired provider only.'):'This request stays on this device.'} It won’t alert emergency services.</p></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
+  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',20)}<div><h3>Needs fixing right now?</h3><p>This won’t contact emergency services.</p></div></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
   ${urgent&&(paired||sharedWork)?button('sample-issue','Fill sample emergency','mediaBtn center wide'):''}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
   ${descriptionFields(urgent)}
   ${urgent?`<section class="stack expiry">${field('expiry','Remove unaccepted post after (minutes)','','number','value="60" min="1" max="60" step="1" inputmode="numeric"')}<small>Choose 1–60 minutes. Accepted jobs stay in My emergencies.</small></section>`:scheduleFields()}
   ${addressField(urgent)}
-  ${urgent&&!inCloud()?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
+  ${urgent&&sharedWork?'<small>Your number stays on this device. Pilot workers can see request attachments. Use sample data only.</small>':''}
+  ${urgent&&(sharedWork||!inCloud())?field('phone','Contact number','+91 98765 43210','tel',`maxlength="20" value="${esc(current().phone||'')}"`):''}
   ${cancelInfo}${submit(urgent?icon('Siren')+' Send emergency request':'Post job',urgent?'red':'')}</form>`
 }
 
+function themeSwitch(){
+  const dark=document.documentElement.dataset.theme==='dark'
+  return button('theme','<strong>Dark mode</strong><span class="slider"><span></span></span>','card row wide','Dark mode','role="switch" aria-checked="'+dark+'"')
+}
 function profile(){
   const u=current()
   const links=[['favorites','Heart','Favourite workers'],['transactions','Receipt','Transactions'],['privacy','ShieldCheck','Privacy policy'],['terms','FileText','Terms & conditions']]
   if(ui.page==='profile'&&u.role==='provider')return header('My profile')+`<div class="stack inset">
-  <div class="card stack worker-id"><div class="row">${portrait()}<div><h2>${esc(u.name)}</h2><small>${categoryName(u.trade)}</small></div>
+  <div class="card stack worker-id"><div class="row">${portrait()}<div><h2>${esc(u.name)}</h2><small>${(u.trades||[u.trade]).map(t=>categoryName(t)).join(' · ')}</small></div>
   ${button('modal:edit',icon('Pencil',15)+' Edit','line badge push','Edit profile')}</div>
-  <div class="stack border">${u.about?`<p>${esc(u.about)}</p>`:''}
+  <div class="stack border">${u.registered?'<strong>'+esc(u.days!.join(', '))+' · '+esc(u.from!)+'–'+esc(u.to!)+'</strong>'+(u.rate?'<span>'+formatPrice(u.rate)+'/hour</span>':''):''}${u.about?`<p>${esc(u.about)}</p>`:''}
   <span class="line">${icon('MapPin',16)} ${esc([u.address,u.city].filter(Boolean).join(', '))}</span>
   <span class="line">${icon('Phone',16)} ${esc(u.phone||'Add phone number')}</span>
   <span class="line">${icon('Mail',16)} ${esc(u.email||'Add email')}</span></div></div>
   <div class="card stack"><div class="row"><h3>Work documents</h3>${button('modal:edit','Manage','link')}</div>
-  ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
-  <div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
+  ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind===proofTypes[0]&&u.idType?u.idType:d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
+  ${themeSwitch()}<div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
   ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
   ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
-  <div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
+  ${themeSwitch()}<div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
   ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='delete')return header('Delete account','back')+`<form id="delete-account" class="inset">
@@ -414,7 +468,7 @@ function profile(){
   if(ui.page==='transactions')content=u.id==='customer'?transactions.map(t=>`<div class="row card"><span><strong>${t.title}</strong><small>${t.date} · ${t.method}</small></span><strong>−${formatPrice(t.amount)}</strong></div>`).join(''):empty('No transactions yet. Payments are disabled in this demo.')
   if(ui.page==='privacy')content='<p>HelpAura stores demo profiles, messages, bookings and requests on this device. Local provider profiles can view job details and the service address. Use fictional information only.</p><p>Use Delete account to remove your local profile. Clearing app storage removes all profiles.</p>'
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
-  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests. Addresses and chat are shared with the accepted worker. Worker names and availability are visible to pilot customers. The database owner controls removal of records.</p>'
+  if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Identity and training documents stay on this device. The database owner controls removal of records.</p>'
   else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
   if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
@@ -513,6 +567,7 @@ function dashboard(){
   </div>`
 }
 export function view(){
+  if(ui.page==='register')return registration()
   if(ui.page==='intro')return intro()
   if(ui.page==='login')return login()
   if(ui.page==='detail')return detail()
@@ -612,7 +667,7 @@ export function sheetView(){
     case 'book':
       title='Book '+esc(p.name)
       body=`<form id="book">${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
-      ${cancelInfo}<small>${inCloud()?'Text chat opens when the worker accepts.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit('Confirm booking','yellow')}</form>`
+      ${cancelInfo}<small>${inCloud()||solo?'Chat and voice notes open after acceptance.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit('Confirm booking','yellow')}</form>`
       break
     case 'chat':{
       const active=db.jobs.find(j=>j.providerId===p.id&&j.owner===u.id&&canContact(j))

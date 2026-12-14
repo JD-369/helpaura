@@ -107,7 +107,7 @@ try{
   await page.evaluate(url=>localStorage.setItem('android-test-return',url),callback+'?code='+code)
   await page.reload()
   await page.waitForFunction(()=>window.acks===1)
-  await page.locator('[data-act=online]').waitFor()
+  await page.locator('#register').waitFor()
   assert.equal(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('mock-google-session')||Object.keys(localStorage).some(k=>k.startsWith('helpaura.login.'))),false)
   await page.reload()
   const count=requests.length

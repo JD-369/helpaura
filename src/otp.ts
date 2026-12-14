@@ -1,3 +1,4 @@
+import { openMedia, mediaTransaction } from './media.ts'
 import { account, db, type Role, type Account } from './model.ts'
 
 // Only the public project settings from build.mjs belong in the client.
@@ -58,6 +59,7 @@ async function authRequest(path:string,body:object,bearer=''){
   try{
     const res=await fetch(project+'/auth/v1/'+path,{method:'POST',body:JSON.stringify(body),
       headers,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:controller.signal})
+    if(path==='token?grant_type=refresh_token'&&[400,401,403].includes(res.status))throw new InvalidSession()
     if(res.status===429)throw Error(path.startsWith('otp')&&emailLinks?'Email limit reached. Continue with Google or try again later.':'Too many attempts. Please wait before trying again.')
     if(!res.ok&&emailLinks){
       if(path.startsWith('token'))throw Error('Sign-in expired or was already used. Please sign in again.')
@@ -125,6 +127,8 @@ export async function requestCode(method:Method,input:string,role:Role){
 export function signOutCode(){
   resetCode()
   clearTimeout(expiryTimer)
+  session=undefined
+  if(otpEnabled)void remember().catch(()=>{})
   if(token)void authRequest('logout?scope=local',{},token).catch(()=>{})
   token=''
 }
@@ -169,8 +173,8 @@ export async function openEmailLink(url:string,expire:()=>void){
     return finishLogin(result,{method:'email',role:flow.role,contact:flow.contact},expire)
   }finally{exchanging=false}
 }
-type SessionReply={user?:{id?:string,email?:string,phone?:string},access_token?:string,expires_in:number}
-function finishLogin(result:SessionReply,pending:Challenge,expire:()=>void){
+type SessionReply={user?:{id?:string,email?:string,phone?:string},access_token?:string,refresh_token?:string,expires_in:number}
+async function finishLogin(result:SessionReply,pending:Challenge,expire:()=>void){
   const {method,contact,role}=pending
   const user=result?.user
   const match=method==='email'?user?.email?.toLowerCase()===contact:
@@ -185,8 +189,99 @@ function finishLogin(result:SessionReply,pending:Challenge,expire:()=>void){
     db.users.push(profile)
   }
   token=result.access_token
-  clearTimeout(expiryTimer)
-  expiryTimer=window.setTimeout(expire,Math.min(86400,result.expires_in)*1000)
   resetCode()
+  const active=session={...pending,identity,refresh:result.refresh_token||'',expire}
+  scheduleRefresh(result.expires_in)
+  if(active.refresh){
+    try{await remember(active);delete profile.temporarySession}
+    catch{profile.temporarySession=true}
+  }
+  if(session!==active)return
   return profile
 }
+
+class InvalidSession extends Error {}
+type SavedLogin=Challenge & {identity:string,refresh:string}
+type ActiveLogin=SavedLogin & {expire:()=>void}
+const sessionKey='refresh:'+project
+let session:ActiveLogin|undefined, refreshAt=0
+let refreshing:Promise<Account|undefined>|undefined
+
+// A device profile alone never grants access. Redeem the rotating refresh
+// credential with the configured Auth server before restoring its role.
+async function remember(active?:ActiveLogin){
+  await mediaTransaction(store=>{
+    if(!active)store.delete(sessionKey)
+    else if(session===active){
+      const {identity,refresh,method,role,contact}=active
+      store.put({identity,refresh,method,role,contact},sessionKey)
+    }
+  })
+}
+async function savedLogin(){
+  const db=await openMedia()
+  return new Promise<SavedLogin|undefined>((resolve,reject)=>{
+    const read=db.transaction('files').objectStore('files').get(sessionKey)
+    read.onsuccess=()=>resolve(read.result)
+    read.onerror=()=>reject(read.error)
+  })
+}
+function scheduleRefresh(seconds:number){
+  clearTimeout(expiryTimer)
+  const delay=1000*Math.min(86400,seconds-(session?.refresh?Math.min(60,seconds/4):0))
+  refreshAt=Date.now()+delay
+  expiryTimer=window.setTimeout(()=>void renew().catch(()=>{}),delay)
+}
+async function renewOnce(active:ActiveLogin){
+  if(active!==session)return
+  if(!active.refresh){active.expire();return}
+  try{
+    const saved=await savedLogin().catch(()=>undefined)
+    if(active!==session)return
+    if(saved&&saved.identity!==active.identity)throw new InvalidSession()
+    const result:SessionReply=await authRequest('token?grant_type=refresh_token',{refresh_token:saved?.refresh||active.refresh})
+    if(active!==session)return
+    if(!result.refresh_token||!result.access_token||!result.user?.id)throw Error('Incomplete session')
+    if(project+'|'+result.user.id!==active.identity)throw new InvalidSession()
+    return await finishLogin(result,active,active.expire)
+  }catch(e){
+    if(active!==session)return
+    if(e instanceof InvalidSession){active.expire();return}
+    // Offline, rate-limited or temporarily unavailable. Keep the session and retry.
+    clearTimeout(expiryTimer)
+    refreshAt=Date.now()+15000
+    expiryTimer=window.setTimeout(()=>void renew().catch(()=>{}),15000)
+    throw e
+  }
+}
+function renew():Promise<Account|undefined>{
+  const active=session
+  if(!active)return Promise.resolve(undefined)
+  if(!refreshing){
+    const run=()=>renewOnce(active)
+    refreshing=(navigator.locks?navigator.locks.request(sessionKey,run).then(value=>value):run()).finally(()=>{refreshing=undefined})
+  }
+  return refreshing
+}
+export async function refreshBearer(previous:string,force=false){
+  if(previous===token&&(force||Date.now()>=refreshAt))await renew()
+  if(!token)throw Error('Session expired. Log in again.')
+  return token
+}
+export async function restoreLogin(expire:()=>void){
+  const saved=await savedLogin().catch(()=>undefined)
+  if(!saved?.refresh||!['customer','provider'].includes(saved.role)||!saved.identity.startsWith(project+'|'))return
+  session={...saved,expire}
+  try{return await renew()}
+  catch{
+    clearTimeout(expiryTimer)
+    session=undefined
+    throw Error('Connect to the internet to resume your session.')
+  }
+}
+function resumeLogin(){
+  if(!document.hidden&&token&&Date.now()>=refreshAt)void renew().catch(()=>{})
+}
+window.addEventListener('focus',resumeLogin)
+window.addEventListener('online',resumeLogin)
+document.addEventListener('visibilitychange',resumeLogin)
