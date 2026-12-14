@@ -13,7 +13,7 @@ import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
-import { categoryName, expandedJobs, jobDetails, postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
+import { categoryName, jobDetails, postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
 
 import { quote, asUnit, billableText, rateTotal, expiration, refundFor } from './pricing.ts'
 import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, usePhoto, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
@@ -22,6 +22,48 @@ try{if(localStorage.getItem('helpaura.theme')==='dark')document.documentElement.
 const root=document.querySelector<HTMLElement>('#app')!
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const toast=document.querySelector<HTMLElement>('#toast')!
+// Keep booking details open underneath confirmation, chat and review dialogs.
+const jobPopup=document.querySelector<HTMLDialogElement>('#job-popup')!
+let jobMarkup=''
+let jobExit:Animation|undefined
+function closeJob(){
+  if(jobExit){jobExit.onfinish=null;jobExit.cancel();jobExit=undefined}
+  jobPopup.style.transform=''
+  if(!jobPopup.open)return
+  jobPopup.close()
+  jobPopup.replaceChildren()
+  delete jobPopup.dataset.id
+  jobMarkup=''
+  refreshMedia()
+}
+function dismissJob(){
+  if(reduced()||!jobPopup.open)return closeJob()
+  if(jobExit)return
+  jobExit=jobPopup.animate([{transform:jobPopup.style.transform||'none',opacity:1},
+    {transform:'translateY(75px)',opacity:0}],{duration:160,easing:'ease-in'})
+  jobExit.onfinish=closeJob
+}
+function refreshJob(id=jobPopup.dataset.id){
+  if(!id||jobExit)return
+  const j=db.jobs.find(item=>item.id===id)
+  const user=current()
+  if(!j||!user||expired(j)||root.dataset.page!==ui.page||
+     !Array.from(root.querySelectorAll<HTMLElement>('[data-job]')).some(card=>card.dataset.job===id&&!card.inert))return closeJob()
+  const html=jobDetails(j,user.role==='provider')
+  if(!html)return closeJob()
+  if(jobMarkup===html)return
+  const top=jobPopup.open?jobPopup.scrollTop:0
+  jobPopup.dataset.id=id
+  jobMarkup=html
+  jobPopup.innerHTML=html
+  attachWorkSlides(jobPopup)
+  if(!jobPopup.open)jobPopup.showModal()
+  jobPopup.scrollTop=top
+  refreshMedia()
+  updateClock()
+}
+jobPopup.addEventListener('cancel',e=>{e.preventDefault();dismissJob()})
+
 let hideToast=0
 let pendingRequestRefresh=false
 let bookingPager:ReturnType<typeof mountPager>
@@ -49,6 +91,7 @@ function updateRequests(){
   const list=root.querySelector<HTMLElement>('.submissions')
   if(!list)return
   list.innerHTML=requestList(ui.page==='emergency')
+  refreshJob()
   refreshQuoteCounts()
   refreshMedia()
   updateClock()
@@ -117,7 +160,7 @@ function render(preserve=false,message=''){
   offers?.destroy()
   const oldTab=root.dataset.page===ui.page?undefined:lensPosition(root)
   const oldPage=root.dataset.page
-  if(oldPage!==ui.page)expandedJobs.clear()
+  if(oldPage!==ui.page)closeJob()
   root.dataset.page=ui.page
   root.innerHTML=view()
   moveLens(root,oldTab)
@@ -128,7 +171,7 @@ function render(preserve=false,message=''){
     root.querySelector('main')?.animate([{opacity:0.24,transform:'translateX('+(back?-18:18)+'px)'},{opacity:1,transform:'none'}],
       {duration:320,easing:spring})
   }
-  attachWorkSlides()
+  refreshJob()
   bookingPager=mountPager(root,positions,switchRequest)
   offers=mountOffers(root)
   refreshCodeTimer()
@@ -185,7 +228,7 @@ function start(user?:Account){
 }
 function showStart(user?:Account){
 
-  expandedJobs.clear()
+  closeJob()
   endCall()
   clearTimeout(hideToast)
   toast.textContent=''
@@ -203,6 +246,7 @@ function back(){
   if(document.querySelector('#call[open]')){endCall();return true}
   if(document.querySelector('.camera-view:not([hidden]),.camera-consent:not([hidden])')){closeCamera();return true}
   if(ui.modal){dismissSheet();return true}
+  if(jobPopup.open){dismissJob();return true}
   if(ui.page==='register'){registrationBack();return true}
   if(ui.page==='intro'){
     if(ui.step===0)return false
@@ -223,7 +267,7 @@ function back(){
 const shownMilestones=new Set<string>()
 function promptCustomer(){
   const u=current()
-  if(!u||u.role!=='customer'||document.hidden||ui.modal||document.querySelector('dialog[open],form[data-pending],.camera-view:not([hidden]),[data-busy]'))return
+  if(!u||u.role!=='customer'||document.hidden||ui.modal||document.querySelector('dialog[open]:not(#job-popup),form[data-pending],.camera-view:not([hidden]),[data-busy]'))return
   for(const j of db.jobs){
     if(j.owner!==u.id||archived(j))continue
     const name=needsReview(j)?'review':j.arrivalCode?'arrival':''
@@ -300,7 +344,7 @@ async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
 }
 
 // The thumb must travel from the left edge. A tap on the track cannot end a job.
-function attachWorkSlides(container:HTMLElement=root){
+function attachWorkSlides(container:HTMLElement){
   for(const input of container.querySelectorAll<HTMLInputElement>('input[data-work]')){
     const track=input.parentElement!
     let pointer:number|undefined
@@ -363,26 +407,8 @@ function handle(action:string,el:HTMLElement){
   const u=current()
   if(inCloud()&&['online','accept'].includes(cmd))return runWorkerAction(cmd,value,el)
   switch(cmd){
-    case 'expand-job':{
-      const card=el.closest<HTMLElement>('[data-job]')!
-      const job=db.jobs.find(j=>j.id===card.dataset.job)
-      if(!job||expired(job)||(u.role==='provider'&&!u.online))return
-      const open=!expandedJobs.has(job.id)
-      const body=card.querySelector<HTMLElement>('.job-body')!
-      if(open)expandedJobs.add(job.id)
-      else expandedJobs.delete(job.id)
-      el.setAttribute('aria-expanded',String(open))
-      body.hidden=!open
-      body.innerHTML=open?jobDetails(job,u.role==='provider'):''
-      if(open){
-        attachWorkSlides(body)
-        updateClock()
-        enterView(body)
-        card.scrollIntoView({block:'nearest',behavior:reduced()?'instant':'smooth'})
-      }
-      refreshMedia()
-      return
-    }
+    case 'open-job':return refreshJob(el.closest<HTMLElement>('[data-job]')?.dataset.job)
+    case 'close-job':return dismissJob()
     case 'restore':return resumeSession()
     case 'forget-session':start();return
     case 'registration-back':registrationBack();return
@@ -532,8 +558,7 @@ function handle(action:string,el:HTMLElement){
       cloudReceipt(value,'opened')
       ui.page='requests'
       render()
-      const button=root.querySelector<HTMLElement>('[data-job="'+value+'"] .job-summary')
-      if(button?.getAttribute('aria-expanded')==='false')button.click()
+      refreshJob(value)
       return
     }
     case 'nearby':ui.page='requests';break
@@ -569,16 +594,19 @@ function handle(action:string,el:HTMLElement){
 document.addEventListener('click',e=>{
   const target=e.target as HTMLElement
   if(current()?.role==='provider'||ui.role==='provider'&&ui.page==='login')enableChime()
-  if(target===sheet){
-    const box=sheet.getBoundingClientRect()
-    if(e.clientY<box.top||e.clientX<box.left||e.clientX>box.right||e.clientY>box.bottom)dismissSheet()
+  if(target===sheet||target===jobPopup){
+    const box=target.getBoundingClientRect()
+    if(e.clientY<box.top||e.clientX<box.left||e.clientX>box.right||e.clientY>box.bottom){
+      if(target===jobPopup)dismissJob()
+      else dismissSheet()
+    }
     return
   }
   const button=target.closest<HTMLElement>('[data-act]')
   if(button)handle(button.dataset.act!,button)
 })
 sheet.addEventListener('cancel',e=>{e.preventDefault();dismissSheet()})
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.open&&!document.querySelector('#call[open]'))back()})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!document.querySelector('dialog[open]'))back()})
 root.addEventListener('input',e=>{
   const input=e.target as HTMLInputElement
   if(input.type==='search'&&input.id!=='filter-categories'){
@@ -1036,11 +1064,11 @@ function pruneExpired(){
   return true
 }
 function updateClock(){
-  for(const el of root.querySelectorAll<HTMLElement>('[data-elapsed]')){
+  for(const el of jobPopup.querySelectorAll<HTMLElement>('[data-elapsed]')){
     const j=db.jobs.find(x=>x.id===el.dataset.elapsed)
     if(j&&!j.workEndedAt)el.textContent=elapsedWork(j,workNow())
   }
-  for(const el of root.querySelectorAll<HTMLElement>('[data-expiry]')){
+  for(const el of jobPopup.querySelectorAll<HTMLElement>('[data-expiry]')){
     const sec=Math.max(0,Math.ceil((Number(el.dataset.expiry)-Date.now())/1000))
     el.textContent='Expires in '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
   }
@@ -1196,10 +1224,11 @@ document.addEventListener('touchstart',e=>{
   if(e.touches.length!==1)return
   const target=e.target as Element,t=e.touches[0]
   if(target.closest('input,textarea,select,audio,.rail,.promo,#call,#urgent-popup,.upload,nav'))return
-  const area=sheet.open?(target.closest('.sheet-head')?'sheet':''):
+  const dialog=sheet.open?sheet:jobPopup.open?jobPopup:null
+  const area=dialog?(target.closest('.sheet-head')?'sheet':''):
     ui.page==='intro'?'intro':
     current()?.role==='provider'&&ui.page==='home'?'jobs':ui.page==='detail'?'detail':''
-  const panel=sheet.open?sheet:root.querySelector<HTMLElement>('main')!
+  const panel=dialog||root.querySelector<HTMLElement>('main')!
   if(area)touch={x:t.clientX,y:t.clientY,start:e.timeStamp,area,panel,offset:0}
 },{passive:true})
 document.addEventListener('touchmove',e=>{
@@ -1209,7 +1238,7 @@ document.addEventListener('touchmove',e=>{
   if(t.area==='sheet'){
     if(t.offset||dy>0&&Math.abs(dx)<dy){
       t.offset=Math.max(0,Math.min(145,dy*.76))
-      sheet.style.transform='translateY('+t.offset+'px)'
+      t.panel.style.transform='translateY('+t.offset+'px)'
     }
     return
   }
@@ -1231,7 +1260,10 @@ document.addEventListener('touchend',e=>{
   touch=undefined
   if(!t.panel.isConnected)return
   const dx=e.changedTouches[0].clientX-x,dy=e.changedTouches[0].clientY-y
-  if(area==='sheet')return dy>60&&Math.abs(dx)<dy/2?dismissSheet():settle(t)
+  if(area==='sheet'){
+    if(dy<=60||Math.abs(dx)>=dy/2)return settle(t)
+    return t.panel===jobPopup?dismissJob():dismissSheet()
+  }
   if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
   if(area==='intro')return changeStep(ui.step+(dx<0?1:-1))
   else if(area==='jobs')ui.page=dx<0?'bookings':'requests'
@@ -1252,7 +1284,7 @@ function refreshDelivery(){
   const status=root.querySelector('.connected-bar span')
   if(!inCloud()&&status?.lastChild?.nodeType===Node.TEXT_NODE)status.lastChild.textContent=
     db.users.find(u=>u.role==='provider')?.online?' Worker online':' Worker offline'
-  for(const el of root.querySelectorAll<HTMLElement>('[data-delivery]')){
+  for(const el of jobPopup.querySelectorAll<HTMLElement>('[data-delivery]')){
     const job=db.jobs.find(j=>j.id===el.dataset.delivery)
     if(job)el.textContent=deliveryText(job)
   }

@@ -81,7 +81,7 @@ try{
   await c.getByText('Worker opened your request').waitFor()
   await p.getByText('Send quote').click()
   await p.locator('[name=rate]').fill('500');await submit(p,'bid')
-  await click(c,'requests')
+  await c.locator('#job-popup[open]').waitFor()
   await c.getByText('View Demo Provider').click();await submit(c,'choose')
   await click(p,'tab:bookings')
   await finishJob(c,p,'Burst pipe',false)

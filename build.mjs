@@ -30,7 +30,7 @@ const html = `<!doctype html>
 <meta name="email-links" content="${emailLinks?'team':''}">
 <meta name="theme-color" content="#101a30"><title>HelpAura</title>
 <style>${styles}</style></head><body>
-<div id="phone"><div id="app"></div><dialog id="sheet" aria-labelledby="sheet-title"></dialog><dialog id="call" aria-label="Voice call"></dialog><div id="toast" role="status"></div></div>
+<div id="phone"><div id="app"></div><dialog id="job-popup" class="job" aria-labelledby="job-title"></dialog><dialog id="sheet" aria-labelledby="sheet-title"></dialog><dialog id="call" aria-label="Voice call"></dialog><div id="toast" role="status"></div></div>
 <!-- ${read('assets/Lucide-LICENSE.txt')} -->
 <script type="module">${script}</script></body></html>`
 mkdirSync('www',{recursive:true})

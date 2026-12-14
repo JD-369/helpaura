@@ -131,7 +131,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.20</p></main>`
+      <p class="note">HelpAura 1.21</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -171,8 +171,8 @@ function login(){
 function card(p:Provider){
   return button('provider:'+p.id,`<span class="row provider-head">
     ${workerAvatar(p.name,p.portrait,p.id)}
-    <span class="provider-name"><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${esc(p.job)}</small></span>
     <span class="availability-label ${p.available?'ready':''}">${p.available?'Available':'Busy'}</span></span>
+    <span class="provider-name"><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${esc(p.job)}</small></span>
     <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km'}</span>
     <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
 }
@@ -448,7 +448,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.20</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.21</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -650,37 +650,46 @@ function reviewForm(j:Job){
     <small>Confirm only if the work is complete. This adds ${formatPrice(j.budget)} to the worker’s earnings. Your feedback is shared with the worker.</small>
     ${submit('Confirm completion','yellow')}${button('close','Not finished yet','link center')}</form>`
 }
-// Only build attachments, contact controls and work actions on explicit disclosure.
-export const expandedJobs=new Set<string>()
-function jobCard(j:Job,pro:boolean){
-  const locked=pro&&!current().online
-  const open=!locked&&expandedJobs.has(j.id)
+// A stable display reference for both participants. All operations still use the full ID.
+function bookingRef(id:string){
+  let hash=2166136261
+  for(const c of id)hash=Math.imul(hash^c.charCodeAt(0),16777619)
+  return 'HA-'+String((hash>>>0)%1000000).padStart(6,'0')
+}
+function statusLabel(job:Job){
+  const status=jobStatus(job)
+  return `<span class="job-status" data-status="${status}">${status}</span>`
+}
+function jobTime(j:Job){
   const start=j.schedule?.start
-  const when=start?displayDate(start.slice(0,10))+' · '+start.slice(11):
+  return start?displayDate(start.slice(0,10))+' · '+start.slice(11):
     j.displayTime?j.date+' · '+j.displayTime:j.date?displayDate(j.date):
     j.postedAt?new Date(j.postedAt).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):'Time to be arranged'
+}
+function jobCard(j:Job,pro:boolean){
+  const locked=pro&&!current().online
   const worker=!j.assigned&&!j.providerId?'Awaiting provider':
     pro&&sharedWork?current().name:providerName(j)
   const kind=(j.urgent?'Emergency · ':'')+categoryName(j.category)
   const title=j.urgent&&j.title===j.details?j.title.split(/[\n.!?]/)[0].trim().slice(0,72):j.title
-  const summary=`<span class="job-type">${esc(kind)}</span>
+  const summary=`<span class="row job-meta"><span class="job-type">${esc(kind)}</span>${statusLabel(j)}</span>
     <strong>${esc(title||kind)}</strong>
     <span class="line">${icon('UserRound',15)} ${esc(worker)}</span>
-    <span class="line">${icon('CalendarDays',15)} ${esc(when)}</span>
-    <span class="job-ref">ID ${esc(j.id)}</span>
-    ${icon('ChevronDown',19,'expand-icon')}`
+    <span class="line">${icon('CalendarDays',15)} ${esc(jobTime(j))}</span>
+    <span class="job-ref">${bookingRef(j.id)}</span>
+    ${icon('ChevronRight',18,'expand-icon')}`
   return `<article class="card job ${j.urgent?'urgent':''} ${locked?'locked':''}" data-job="${esc(j.id)}" ${locked?'inert':''}>
-    ${button('expand-job',summary,'job-summary','',`aria-expanded="${open}" ${locked?'disabled':''}`)}
-    <div class="job-body" ${open?'':'hidden'}>${open?jobDetails(j,pro):''}</div></article>`
+    ${button('open-job',summary,'job-summary','',`aria-haspopup="dialog" aria-controls="job-popup" ${locked?'disabled':''}`)}
+    </article>`
 }
 export function jobDetails(j:Job,pro:boolean){
   const u=current(),owner=db.users.find(a=>a.id===j.owner)
   if(pro&&!u.online)return ''
   const direct=!!j.providerId
   const participant=pro?esc(owner?.name||j.customer||'Customer'):esc(providerName(j))
-  const title=pro&&direct&&!sharedWork?'For '+esc(providerName(j)):categoryName(j.category)
+  const title=pro&&direct&&!sharedWork?'For '+providerName(j):categoryName(j.category)
   const s=j.schedule
-  const date=s?`${displayDate(s.start.slice(0,10))} · ${s.start.slice(11)}`:j.displayTime?j.date+' · '+j.displayTime:j.date?displayDate(j.date):''
+  const date=jobTime(j)
   const end=s?`${displayDate(s.end.slice(0,10))} · ${s.end.slice(11)}`:''
   let action=''
   if(!archived(j)){
@@ -689,16 +698,19 @@ export function jobDetails(j:Job,pro:boolean){
       if(!j.quotes?.some(b=>b.provider===u.id&&!b.sample))action=button('bid:'+j.id,'Send quote','primary yellow wide','',u.online?'':'disabled')
     }else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
   }else if(!pro&&j.providerId&&providers.some(p=>p.id===j.providerId))action=button('provider:'+j.providerId,'Book again','link')
-  return `<div class="stack job-content">
-  <div class="row top"><div><small>${participant} · ${title}</small></div>
-  <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
+  return `<div class="row sheet-head">
+    <span class="job-ref">${bookingRef(j.id)}</span>${statusLabel(j)}
+    ${circle('close-job','X','Close booking details')}
+  </div>
+  <div class="stack job-content">
+  <div><h2 id="job-title">${esc(j.title)}</h2><small>${participant} · ${esc(title)}</small></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
   ${workPanel(j,pro)}
   ${!pro&&j.urgent?quoteList(j,false):''}
   ${pro?'':receipt(j)}
-  ${j.details?`<p>${esc(j.details)}</p>`:''}
+  ${j.details&&j.details!==j.title?`<p>${esc(j.details)}</p>`:''}
   ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
-  <div class="info">${date?`Start <span>${date}</span>`:''}
+  <div class="info">${j.urgent?'Posted':'Start'} <span>${esc(date)}</span>
   ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${rateLabel(s.rate,s.unit)}</span>`:''}
   Address <span>${esc(j.address)}</span></div>
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}

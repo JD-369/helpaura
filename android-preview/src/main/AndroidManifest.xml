@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-feature android:name="android.hardware.location" android:required="false"/>
-    <application android:label="HelpAura 1.20" android:theme="@android:style/Theme.Material.Light.NoActionBar"
+    <application android:label="HelpAura 1.21" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:icon="@drawable/launcher" android:allowBackup="false"
         android:usesCleartextTraffic="false" android:hardwareAccelerated="true">
         <activity android:name="app.hepaura.preview.MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">

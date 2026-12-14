@@ -77,7 +77,7 @@
 #app .menu button>svg:last-child{color:var(--muted)}
 #app .empty{background:var(--solid);border:1px solid var(--line);border-radius:16px}
 
-/* The home screen puts the service picker next to search. */
+/* The home screen follows the document order, starting with the offer banner. */
 .masthead{gap:8px}
 .wordmark{color:var(--action);font-size:22px;letter-spacing:-1.1px;font-weight:800}
 .wordmark span{color:var(--blue)}
@@ -87,10 +87,7 @@
 #app .location strong{gap:3px}
 #app .location .pin{background:none;color:var(--action);width:18px}
 #app .masthead .round{width:39px;height:39px;color:var(--action)}
-.discovery>.search{order:1;border-radius:14px;padding-inline:14px;gap:8px}
-.discovery>.promo{order:3}
-.discovery>#results{order:4}
-.discovery>section:last-child{order:2}
+.discovery>.search{border-radius:14px;padding-inline:14px;gap:8px}
 #app .discovery{gap:18px}
 #app .discovery h2{font-size:18px;font-weight:700}
 #app .offer{height:136px}
@@ -102,9 +99,8 @@
 #app .categories button span{height:24px;width:23px;color:var(--action);background:none;border:none}
 #app .categories button.chosen{background:var(--lens);border-color:transparent;color:white}
 #app .categories button.chosen span{color:white}
-#app .rail{display:grid;grid-template-columns:minmax(0,1fr);overflow:visible;margin:12px 0 0;padding:0;gap:10px}
-#app .rail:after{display:none}
-#app .provider{gap:10px;padding:15px;width:100%}
+#app .rail{padding-block:6px 14px;margin-block:6px -14px;overscroll-behavior-inline:contain}
+#app .provider{gap:10px;padding:15px;flex-basis:min(226px,78vw)}
 .provider-head .avatar{height:45px;width:45px}
 .provider-name{flex:1;min-width:0}
 .provider-name small{font-size:13px}
@@ -122,7 +118,8 @@
   .availability-label{font-size:11px}
 }
 
-/* The summary is the only interactive element until the job opens. */
+/* Keep secondary text legible on navy cards and in the details dialog. */
+[data-theme=dark] :is(.job,.rail){--muted:#bdcce2}
 #app .job{padding:0;flex:none}
 #app .job.urgent{border-color:var(--gold)}
 .job-summary{display:flex;flex-direction:column;gap:5px;position:relative;width:100%;padding:14px 16px;text-align:left;border-radius:inherit}
@@ -131,12 +128,41 @@
 .job-summary strong{display:block;padding-right:22px;font-weight:650;font-size:17px;line-height:1.28;letter-spacing:-.02em;margin-bottom:4px}
 .job-summary .line{min-width:0;color:var(--muted);gap:7px;font-size:13px}
 .job-summary .line svg{color:var(--action)}
-.job-ref{font:11px/1.4 ui-monospace,monospace;color:var(--muted);margin-top:4px;user-select:text}
-.job-summary .expand-icon{position:absolute;right:14px;top:17px;color:var(--action)}
-.job-summary[aria-expanded=true] .expand-icon{transform:rotate(180deg)}
-.job-summary[aria-expanded=true]{background:var(--tint);border-radius:16px 16px 0 0}
-.job-content{padding:13px 16px 16px}
-.job-body{overflow-wrap:anywhere}
+.job-meta{width:100%;flex-wrap:wrap;gap:5px}
+.job-ref{font:600 12px/1.4 ui-monospace,monospace;letter-spacing:.025em;color:var(--muted);margin-top:4px;user-select:text}
+.job-summary .expand-icon{position:absolute;right:14px;bottom:14px;color:var(--action)}
+.job-status{
+  --status-ink:#805000;--status-bg:#fff2cf;
+  display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+  font-size:11.5px;font-weight:650;padding:4px 9px;border-radius:99px;
+  background:var(--status-bg);color:var(--status-ink)
+}
+.job-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.job-status[data-status="Open"]{--status-ink:#405572;--status-bg:#e8eff7}
+.job-status[data-status="On the way"]{--status-ink:#6941ab;--status-bg:#f0e8ff}
+.job-status[data-status="Accepted"]{--status-ink:#164cc0;--status-bg:#e4efff}
+.job-status[data-status="Quoted"]{--status-ink:#0b628a;--status-bg:#def4ff}
+.job-status[data-status="At site"]{--status-ink:#974415;--status-bg:#ffe7d3}
+.job-status[data-status="Verified"]{--status-ink:#35681f;--status-bg:#e7f7d8}
+.job-status[data-status="Awaiting review"]{--status-ink:#8b3772;--status-bg:#fde5f5}
+.job-status[data-status="In progress"]{--status-ink:#006766;--status-bg:#d5f5f4}
+.job-status[data-status="Completed"]{--status-ink:#056441;--status-bg:#d4f7e7}
+.job-status[data-status="Cancelled"]{--status-ink:#ad253e;--status-bg:#ffe5eb}
+[data-theme=dark] .job-status{color:var(--status-bg);background:color-mix(in srgb,var(--status-ink) 58%,var(--slate))}
+#job-popup{background:var(--solid);color:var(--ink);overscroll-behavior:contain}
+#job-popup::backdrop{background:#07193570}
+#job-popup .sheet-head{margin-inline:calc(-1 * var(--pad));padding-inline:var(--pad);
+  background:var(--solid);border-bottom:1px solid var(--line);margin-bottom:16px}
+#job-popup .sheet-head:before{content:"";position:absolute;top:1px;left:calc(50% - 18px);
+  height:4px;width:36px;border-radius:8px;background:var(--line)}
+#job-popup .round{margin-left:auto}
+#job-popup .job-ref{margin:0;color:var(--action);font-size:14px}
+#job-popup h2{font-size:21px}
+#job-popup .job-content{gap:15px}
+@media(prefers-reduced-motion:no-preference){
+  #job-popup[open]{animation:sheet-in .34s cubic-bezier(.19,.87,.26,1.09)}
+  #job-popup[open]::backdrop{animation:dim-in .19s ease-out}
+}
 #app .job.locked .job-summary{opacity:1}
 #app .job.locked .expand-icon{display:none}
 #app .request-pager .booking-page{padding-top:3px}
@@ -154,7 +180,6 @@
 .camera-review{display:flex;justify-content:space-between;align-items:center;padding-top:10px;gap:6px}
 #phone .camera-review .primary{background:var(--blue);font-size:13px;padding:9px 12px}
 .camera-review .link{padding:8px 5px}
-@media(prefers-reduced-motion:no-preference){.expand-icon{transition:transform .24s var(--spring)}}
 
 /* The dock stays in the flex layout so it never covers the last action. */
 #app nav{

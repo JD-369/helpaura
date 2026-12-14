@@ -31,7 +31,7 @@ const c=await ctx.newPage(),p=await ctx.newPage()
 const act=(page,name)=>page.locator('[data-act="'+name+'"]').last().click()
 const fill=(key,value)=>c.locator('[name="'+key+'"]').fill(value)
 const submit=id=>c.locator('#'+id+' button[type=submit]').click()
-const job=page=>page.locator('.job').filter({hasText:'Garden shed'})
+const job=page=>page.locator('#job-popup').filter({hasText:'Garden shed'})
 const recording=async()=>{
   await act(c,'record')
   await c.locator('[data-act="record"]').filter({hasText:'Stop'}).waitFor()

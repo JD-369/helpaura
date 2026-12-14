@@ -31,7 +31,7 @@ try{
   await act('tab:home');await act('online');await act('tab:bookings')
   assert.equal(await p.locator('.job [data-act^="depart:"]').count(),0)
   await act('online');await p.locator('[data-job=q0] .job-summary').click();await act('worker-cancel:q0');await p.getByText('Yes, cancel job').click()
-  await act('past');await p.getByText('Cancelled',{exact:true}).first().waitFor()
+  await act('close-job');await act('past');await p.getByText('Cancelled',{exact:true}).first().waitFor()
   await act('tab:home');await act('page:earnings')
   assert.equal(await p.locator('.income>strong').innerText(),'₹0')
   assert.equal(await p.locator('.paid').count(),0)

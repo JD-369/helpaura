@@ -4,7 +4,7 @@ export async function communication(c,p){
   const act=(page,name)=>page.locator('[data-act="'+name+'"]').last().click()
   const fill=(key,value)=>c.locator('[name="'+key+'"]').fill(value)
   const submit=id=>c.locator('#'+id+' button[type=submit]').click()
-  const job=page=>page.locator('.job').filter({hasText:'Garden shed'})
+  const job=page=>page.locator('#job-popup').filter({hasText:'Garden shed'})
   const recording=async()=>{
     await act(c,'record')
     await c.locator('[data-act="record"]').filter({hasText:'Stop'}).waitFor()
@@ -13,8 +13,8 @@ export async function communication(c,p){
     await c.waitForFunction(()=>document.querySelector('.preview audio')?.readyState>=1)
   }
   for(const page of [c,p]){
-    const row=page.locator('.job').filter({hasText:/Fix fence|Plumber service/}).first().locator('.job-summary')
-    if(await row.getAttribute('aria-expanded')==='false')await row.click()
+    const row=page.locator('article.job').filter({hasText:/Fix fence|Plumber service/}).first().locator('.job-summary')
+    if(!await job(page).isVisible())await row.click()
   }
   await job(c).getByText('Chat & voice').click()
   await recording();await submit('thread')
@@ -48,9 +48,10 @@ export async function communication(c,p){
   await submit('cancel-job')
   await c.getByText(/Travel status changed/).waitFor()
   assert.match(await c.locator('#cancel-job').innerText(),/3,150/)
-  await submit('cancel-job');if(await c.locator('[data-act=past]').count())await act(c,'past')
+  await submit('cancel-job')
   assert.match(await job(c).innerText(),/3,150.*9,450/)
   await job(p).getByText('Cancelled').waitFor()
   assert.equal(await job(p).locator('.contact').count(),0)
+  for(const page of [c,p])await act(page,'close-job')
   console.log('PASS voice messages, two-way WebRTC and travel-aware refunds')
 }
