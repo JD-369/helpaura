@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-export async function registerProvider(page){
+export async function registerProvider(page,camera=false){
   const form=page.locator('#register')
   const fill=(name,value)=>form.locator('[name='+name+']').fill(value)
   const next=()=>form.locator('[type=submit]').click()
@@ -7,7 +7,23 @@ export async function registerProvider(page){
   await fill('phone','9876543210')
   await fill('city','Kochi')
   await next()
+  const chooser=form.locator('[name=proof0]')
+  assert.ok(await chooser.isDisabled())
+  await form.locator('[name=proof1]').waitFor({state:'attached'})
+  await form.locator('select').selectOption({label:'Aadhaar'})
+  await form.getByText('Attach file',{exact:true}).waitFor()
+  await form.getByText('Take photo',{exact:true}).click()
+  await form.getByText('Not now').click()
+  assert.equal(await form.locator('video').evaluate(el=>el.srcObject),null)
+  if(camera){
+    await form.getByText('Take photo',{exact:true}).click()
+    await form.getByText('Allow camera',{exact:true}).click()
+    await form.getByText('Capture',{exact:true}).click()
+    await form.getByText('ID-photo.jpg',{exact:true}).waitFor()
+    assert.ok(await chooser.evaluate(el=>el.files[0].size>300))
+  }else await chooser.setInputFiles({name:'wrong-id.pdf',mimeType:'application/pdf',buffer:Buffer.from('sample')})
   await form.locator('select').selectOption({label:'Driving licence'})
+  assert.equal(await chooser.evaluate(el=>el.files.length),0)
   await next()
   await form.getByText(/Attach a government ID/).waitFor()
   await form.locator('[name=proof0]').setInputFiles({name:'sample.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')})

@@ -38,6 +38,7 @@ try{
   await fill('phone','9898989898');await fill('email','maya@example.org')
   await p.locator('#edit [name=photo]').setInputFiles(fileURLToPath(new URL('../android-preview/src/main/res/drawable-nodpi/launcher.png',import.meta.url)))
   await p.locator('#edit img').waitFor()
+  await p.locator('#edit [name=idType]').selectOption('Aadhaar')
   for(let i=0;i<4;i++)await p.locator('[name=proof'+i+']').setInputFiles({name:'test'+i+'.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')})
   await save();await p.reload();await act('tab:profile')
   await p.locator('.worker-id img').waitFor()

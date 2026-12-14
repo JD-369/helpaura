@@ -3,7 +3,7 @@ import { providers, categories } from './data.ts'
 import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
 type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role}
-type Snapshot={media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+type Snapshot={deleted?:boolean,blocked?:boolean,media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 const examples=providers.slice()
 let syncNotice='',availableNow=false
 export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
@@ -122,11 +122,16 @@ export function cloudAction(action:string,payload:object={}){
   const op=cloudQueue.then(async()=>{
     if(!config||config!==connection)throw Error('Reconnect to Supabase.')
     const u=current()
-    const profile=config.bearer?{name:u.name,trade:u.trade,...(u.registered&&action==='sync'?{
+    const profile=config.bearer&&action!=='delete_account'?{name:u.name,trade:u.trade,...(u.registered&&action==='sync'?{
       trades:u.trades,city:u.city,about:u.about,hourly:u.rate,hours:u.days?.join(', ')+' · '+u.from+'–'+u.to
     }:{})}:undefined
     const snapshot=await cloudRequest(config,action,{...payload,...profile},revision)
     if(config!==connection)throw Error('Test disconnected.')
+    if(action==='delete_account'){
+      if(snapshot.blocked)throw Error('Complete or cancel accepted bookings before deleting your account.')
+      if(!snapshot.deleted)throw Error('Account deletion was not confirmed. Your local profile is unchanged.')
+      return true
+    }
     return applySnapshot(snapshot)
   })
   cloudQueue=op.then(()=>{},()=>{})
@@ -187,7 +192,7 @@ export async function connectCloud(form:HTMLFormElement,role:Role,refresh:()=>vo
   connectedTimer=window.setTimeout(poll,2500)
   return user
 }
-export function leaveCloud(){
+export function leaveCloud(deleted=false){
   const config=connection
   if(!config)return
   connection=undefined
@@ -198,7 +203,7 @@ export function leaveCloud(){
     useSharedWork(false)
     providers.splice(0,providers.length,...examples)
   }
-  if(config.role==='provider')void cloudRequest(config,'presence',{online:false},revision).catch(()=>{})
+  if(!deleted&&config.role==='provider')void cloudRequest(config,'presence',{online:false},revision).catch(()=>{})
 }
 export function cloudReceipt(id:string,status:'shown'|'opened'){
   if(connection)void cloudAction('alert',{id,status}).catch(()=>cloudStatus('Alert update failed'))

@@ -2,7 +2,7 @@ import { connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatu
 import { mountOffers, changeStep, reduced } from './motion.ts'
 import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, signOutCode } from './otp.ts'
 import { locate } from './location.ts'
-import { mountBookings } from './bookings.ts'
+import { mountPager } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
 import { sharedWork, solo, paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
 import { leavePair, pairing, sendPair } from './pair.ts'
@@ -12,10 +12,10 @@ import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeAccount, type Account, type Role } from './model.ts'
-import { refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
+import { postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow, rateFor } from './views.ts'
 
 import { quote, durationText, expiration, refundFor } from './pricing.ts'
-import { sharedDraft, closeCamera, startCamera, capturePhoto, previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
+import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
 import { callJob, validateCall, endCall } from './calls.ts'
 try{if(localStorage.getItem('helpaura.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}
 const root=document.querySelector<HTMLElement>('#app')!
@@ -25,12 +25,42 @@ let hideToast=0
 let postDraft:HTMLFormElement|undefined
 let draftPage='',draftScroll=0,listScroll=0
 let pendingRequestRefresh=false
-let bookingPager:ReturnType<typeof mountBookings>
+let bookingPager:ReturnType<typeof mountPager>
 let offers:ReturnType<typeof mountOffers>
+function switchEmergency(show:boolean){
+  const form=root.querySelector<HTMLFormElement>('#post')!
+  closeCamera()
+  if(form.dataset.pending||mediaPending(form)){
+    flash('Finish recording or preparing your request first.')
+    return false
+  }
+  const previous=root.querySelector(show?'#urgent-panel-0':'#urgent-panel-1')
+  previous?.querySelectorAll('audio').forEach(el=>el.pause())
+  if(!show&&ui.posted){
+    ui.posted=''
+    root.querySelector('.sent')?.remove()
+    form.outerHTML=postForm(true)
+    root.querySelector('#urgent-panel-0')!.scrollTop=0
+    refreshMedia()
+  }
+  return true
+}
+function updateEmergencies(){
+  const list=root.querySelector<HTMLElement>('#urgent-panel-1')
+  if(!list)return
+  list.innerHTML=requestList(true)
+  refreshQuoteCounts()
+  refreshMedia()
+  updateClock()
+}
 function requestTab(show:boolean,page=ui.page==='emergency'?'emergency':'post'){
+  if(ui.page===page&&page==='emergency'){
+    bookingPager?.select(show)
+    return
+  }
   if(ui.page===page&&show===ui.requests&&(!ui.posted||show))return
   const form=root.querySelector<HTMLFormElement>('#post')
-  if(form?.querySelector('.camera-view:not([hidden])'))closeCamera()
+  if(form?.querySelector('.camera-view:not([hidden]),.camera-consent:not([hidden])'))closeCamera()
   if(form&&(mediaPending(form)||form.dataset.pending))return flash('Finish recording or preparing the photo first.')
   const scroll=root.querySelector('main')?.scrollTop||0
   if(ui.page===page&&form&&show){postDraft=form;draftPage=page;draftScroll=scroll}
@@ -40,7 +70,7 @@ function requestTab(show:boolean,page=ui.page==='emergency'?'emergency':'post'){
   ui.posted=''
   render()
   root.querySelector('main')!.scrollTop=show?listScroll:draftScroll
-  animateRequests(show)
+  if(page==='post')animateRequests(show)
 }
 function animateRequests(show:boolean){
   if(reduced())return
@@ -51,11 +81,19 @@ function animateRequests(show:boolean){
 }
 function showPosted(id:string,urgent:boolean){
   ui.posted=id
+  if(urgent&&ui.page==='emergency'&&bookingPager){
+    const form=root.querySelector<HTMLFormElement>('#post')!
+    delete form.dataset.pending
+    updateEmergencies()
+    root.querySelector('#urgent-panel-1')!.scrollTop=0
+    bookingPager.select(true)
+    if(!save())flash('Storage unavailable. Changes are temporary.')
+    return
+  }
   ui.requests=urgent
   draftScroll=listScroll=0
   postDraft=undefined
   render()
-  if(urgent)animateRequests(true)
 }
 function flash(message:string){
   clearTimeout(hideToast)
@@ -63,6 +101,7 @@ function flash(message:string){
   hideToast=window.setTimeout(()=>toast.textContent='',2700)
 }
 function closeSheet(){
+  if(sheet.querySelector('#delete-account[data-pending]')&&current())return
   if(['pair','manual-pair'].includes(ui.modal)&&!paired)leavePair()
   if(sheet.open){closeCamera();if(sheet.querySelector('[data-busy]'))stopRecording();sheet.close()}
   ui.modal=''
@@ -72,6 +111,13 @@ function closeSheet(){
 }
 function render(preserve=false,message=''){
   pendingRequestRefresh=false
+  if(preserve&&ui.page==='emergency'&&root.querySelector('.request-pager')){
+    closeSheet()
+    updateEmergencies()
+    if(!save())flash('Storage unavailable. Changes are temporary.')
+    else if(message)flash(message)
+    return
+  }
   const positions=preserve?bookingPager?.positions():undefined
   const scroll=preserve?root.querySelector('main')?.scrollTop:0
   const horizontal=preserve?root.querySelector('.rail')?.scrollLeft:0
@@ -95,7 +141,7 @@ function render(preserve=false,message=''){
     root.querySelector('main')?.animate([{opacity:0.24,transform:'translateX('+(back?-18:18)+'px)'},{opacity:1,transform:'none'}],
       {duration:270,easing:'cubic-bezier(.22,.8,.25,1)'})
   }
-  bookingPager=mountBookings(root,positions)
+  bookingPager=mountPager(root,positions,switchEmergency)
   offers=mountOffers(root)
   refreshCodeTimer()
   if(ui.page!==draftPage){postDraft=undefined;draftScroll=listScroll=0;draftPage=ui.page}
@@ -164,7 +210,7 @@ function start(user?:Account){
 function back(){
   if(finishingLogin)return true
   if(document.querySelector('#call[open]')){endCall();return true}
-  if(document.querySelector('.camera-view:not([hidden])')){closeCamera();return true}
+  if(document.querySelector('.camera-view:not([hidden]),.camera-consent:not([hidden])')){closeCamera();return true}
   if(ui.modal){closeSheet();return true}
   if(ui.page==='register'){registrationBack();return true}
   if(ui.page==='intro'){
@@ -178,7 +224,7 @@ function back(){
     if(rail)rail.scrollLeft=ui.horizontal
     return true
   }else if(ui.page==='home')return false
-  else if(['favorites','transactions','privacy','terms','delete'].includes(ui.page))ui.page='profile'
+  else if(['favorites','transactions','privacy','terms'].includes(ui.page))ui.page='profile'
   else ui.page='home'
   render()
   return true
@@ -258,18 +304,6 @@ function handle(action:string,el:HTMLElement){
     }
     case 'logout':return modal('logout')
     case 'confirm-logout':if(ui.modal==='logout')start();return
-    case 'confirm-delete':{
-      const form=el.closest('form')!
-      const why=form.querySelector('textarea')!
-      if(!why.value.trim()){why.setCustomValidity('Please enter a reason.');why.reportValidity();why.oninput=()=>why.setCustomValidity('');return}
-      why.readOnly=true
-      el.hidden=true
-      form.querySelector('section')!.hidden=false
-      const input=form.querySelector('input')!
-      input.disabled=false
-      input.focus()
-      return
-    }
     case 'locate':return locate(el as HTMLButtonElement)
     case 'new-request':return requestTab(false)
     case 'requests':return requestTab(true)
@@ -323,9 +357,10 @@ function handle(action:string,el:HTMLElement){
       try{localStorage.setItem('helpaura.theme',theme)}catch{flash('Theme changed for this session only.')}
       return
     }
-    case 'camera':return startCamera(el.closest('form')!)
+    case 'camera':return askCamera(el)
+    case 'camera-allow':return startCamera()
     case 'camera-close':return closeCamera()
-    case 'capture':return capturePhoto(el.closest('form')!)
+    case 'capture':return capturePhoto()
     case 'record':return record(el.closest('form')!,el)
     case 'discard':return discard(el.closest('form')!,value)
     case 'trade':{
@@ -539,6 +574,7 @@ async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
   }
 }
 function registrationStep(form:HTMLFormElement,index:number){
+  closeCamera()
   const steps=form.querySelectorAll<HTMLElement>(':scope > section')
   steps.forEach((step,i)=>step.hidden=i!==index)
   form.querySelector('progress')!.value=index+1
@@ -580,10 +616,11 @@ document.addEventListener('submit',async e=>{
   const data=new FormData(form)
   const value=(key:string)=>String(data.get(key)||'').trim()
   const error=(text:string)=>{const box=form.querySelector('.error');if(box)box.textContent=text}
+  if(form.querySelector('.camera-view:not([hidden])'))return error('Capture the photo or cancel the camera first.')
   const registering=form.id==='register'
   if(registering&&!advanceRegistration(form))return
   for(const input of form.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('[required]')){
-    if(!input.value.trim()){input.focus();return error('Fill in all required fields.')}
+    if(!input.disabled&&!input.value.trim()){input.focus();return error('Fill in all required fields.')}
   }
   if(form.dataset.pending)return
   if(mediaPending(form))return error('Finish recording or preparing the photo first.')
@@ -608,12 +645,40 @@ document.addEventListener('submit',async e=>{
   }
   const u=current(), p=selected()
   if(form.id==='delete-account'){
-    if(ui.page!=='delete'||!value('reason')||data.get('confirmation')!=='delete')return error('Type delete exactly to continue.')
+    if(ui.modal!=='delete'||!sheet.open||data.get('confirmation')!=='delete')return error('Type delete exactly to continue.')
+    if(paired)return disconnectPair()
+    const remote=sharedWork
+    const profiles=remote?db.users.filter(a=>a.verifiedId===u.verifiedId):[u]
+    const docs=profiles.flatMap(a=>a.documents||[])
     const old=db.jobs.slice()
-    try{await removeProofs(u.documents||[])}catch{return error('Could not remove documents. Try again.')}
-    removeAccount(u)
-    deleteMedia(old.filter(j=>!db.jobs.includes(j)))
-    return start()
+    form.dataset.pending='yes'
+    const buttons=sheet.querySelectorAll('button')
+    buttons.forEach(b=>b.disabled=true)
+    const submit=form.querySelector('button[type=submit]')!
+    submit.textContent='Deleting…'
+    try{
+      if(remote){
+        await cloudAction('delete_account',{confirmation:'delete'})
+        leaveCloud(true)
+      }
+      let cleanupFailed=false
+      try{await removeProofs(docs)}catch{
+        if(!remote)throw Error('Could not remove documents. Try again.')
+        cleanupFailed=true
+      }
+      for(const profile of profiles)removeAccount(profile)
+      if(!remote)deleteMedia(old.filter(j=>!db.jobs.includes(j)))
+      delete form.dataset.pending
+      start()
+      flash(cleanupFailed?'Account deleted. Clear app storage to remove remaining files.':'Account deleted')
+    }catch(e){
+      error((e as Error).message)
+    }finally{
+      delete form.dataset.pending
+      buttons.forEach(b=>b.disabled=false)
+      submit.textContent='Delete my account'
+    }
+    return
   }
   if(form.id==='bid'){
     const j=getJob()
@@ -797,6 +862,16 @@ document.addEventListener('input',e=>{
 })
 document.addEventListener('change',e=>{
   const input=e.target as HTMLInputElement
+  if(input.name==='idType'){
+    closeCamera()
+    const box=input.form!.querySelector<HTMLElement>('.id-expand')!
+    box.inert=!input.value
+    const proof=box.querySelector<HTMLInputElement>('[name=proof0]')!
+    proof.disabled=!input.value
+    proof.value=''
+    box.querySelector('.file-name')!.textContent=''
+    input.form!.querySelector('.error')!.textContent=''
+  }
   if(input.name.startsWith('proof')&&input.closest('.proof'))input.closest('.proof')!.querySelector('small')!.textContent=input.files?.[0]?.name||''
   if(input.name==='photo'&&input.files?.length)void addPhoto(input)
 })
@@ -922,7 +997,7 @@ function updateSession(){
   }
   if(current().role==='customer'){
     refreshQuoteCounts()
-    if(ui.modal&&(ui.requests||ui.posted))pendingRequestRefresh=true
+    if(ui.modal&&(ui.page==='emergency'||ui.requests||ui.posted))pendingRequestRefresh=true
   }
   if(ui.modal==='thread'){
     if(!canContact(getJob()))return render(true,'Chat closed')
@@ -935,6 +1010,7 @@ function updateSession(){
     return
   }
   if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread'].includes(ui.modal))return render(true)
+  if(!ui.modal&&ui.page==='emergency')return updateEmergencies()
   if(ui.modal||root.querySelector('form'))return
   if(sharedWork&&ui.page==='detail'&&!selected())ui.page='home'
   if(ui.page==='bookings'||ui.page==='detail'||ui.requests||ui.posted||current().role==='provider'||
@@ -954,7 +1030,7 @@ document.addEventListener('touchstart',e=>{
   const target=e.target as Element,t=e.touches[0]
   if(target.closest('input,textarea,select,audio,.rail,.promo,#call,#urgent-popup,.upload,nav'))return
   const area=sheet.open?(target.closest('.sheet-head')?'sheet':''):
-    ui.page==='intro'?'intro':['post','emergency'].includes(ui.page)?'post':
+    ui.page==='intro'?'intro':ui.page==='post'?'post':
     current()?.role==='provider'&&ui.page==='home'?'jobs':ui.page==='detail'?'detail':''
   const panel=sheet.open?sheet:root.querySelector<HTMLElement>(area==='post'?'#post,.request-list,.success':'main')!
   if(area)touch={x:t.clientX,y:t.clientY,start:e.timeStamp,area,panel,offset:0}
@@ -986,7 +1062,7 @@ document.addEventListener('touchend',e=>{
   if(area==='intro')return changeStep(ui.step+(dx<0?1:-1))
   else if(area==='jobs')ui.page=dx<0?'bookings':'requests'
   else if(area!=='post'&&!(area==='detail'&&dx>0))return settle(t)
-  if(area==='post'){requestTab(dx<0);if(t.panel.isConnected)settle(t);return}
+  if(area==='post'){t.panel.style.transform='';requestTab(dx<0);if(t.panel.isConnected)settle(t);return}
   else if(area==='detail')back()
   else render()
   if(t.panel.isConnected)return settle(t)

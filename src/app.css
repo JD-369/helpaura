@@ -439,8 +439,15 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 [data-auth-status].auth-failed:not(:empty){background:#fff0ed;color:#962d24}
 .login[aria-busy] :is(button,input){pointer-events:none;opacity:.52}
 
-/* Keep navigation reachable while scrolling a long request or quote list. */
-.post-tabs{position:sticky;top:56px;z-index:1;box-shadow:0 0 0 6px var(--light)}
+.request-pager .post-tabs{position:relative;gap:0;flex:none;isolation:isolate}
+.request-pager .post-tabs:before{content:"";position:absolute;inset:4px auto 4px 4px;width:calc(50% - 4px);border-radius:16px;background:#bc2130;transform:translate3d(calc(100% * var(--page)),0,0);z-index:-1}
+.request-pager .post-tabs button.chosen,.request-pager .post-tabs button.chosen:first-child,[data-theme=dark] .request-pager .post-tabs button.chosen{background:transparent;color:white}
+.request-pager .booking-page{user-select:text;-webkit-user-select:text;overflow-x:hidden}
+.request-pager .booking-page[inert]{user-select:none;-webkit-user-select:none}
+@media(prefers-reduced-motion:no-preference){
+  .request-pager:not(.dragging) .post-tabs:before{transition:transform 245ms cubic-bezier(.22,.72,.22,1)}
+  .request-pager .post-tabs button{transition:color .16s ease}
+}
 #post [data-act=sample-issue]{margin:0}
 .success.sent{background:#e2f6ed;color:#09593e;text-align:left;border-radius:15px;padding:10px 12px;font-size:13px}
 .sent svg,.sent button{margin:0}
@@ -478,3 +485,25 @@ main.bookings>header,.bookings>.connected-bar{flex:none}
 [data-theme=dark] #urgent-popup{background:linear-gradient(#462732,#1b273b 65%);color:var(--ink);border-color:#884052}
 [data-theme=dark] :is(.urgent-head,.urgent-body small,.urgent-head .round){color:#ffadb6}
 @media(prefers-reduced-motion:no-preference){.slider span{transition:transform .18s ease}}
+
+.camera-consent{margin-top:10px;gap:8px;background:var(--light);padding:14px;border-radius:16px}
+.camera-consent p{font-size:13px;line-height:1.45}
+.camera-consent .row{flex-wrap:wrap}
+.camera-consent .primary,.camera-view .primary{min-height:42px;padding:10px 15px;font-size:14px}
+.id-field{padding:12px;background:var(--light);border-radius:16px;border:1px solid var(--line)}
+.id-expand{display:grid;grid-template-rows:1fr;opacity:1}
+.id-expand[inert]{grid-template-rows:0fr;opacity:0;visibility:hidden}
+.id-expand>div{overflow:hidden;min-height:0}
+.id-expand .proof{border:0;padding-bottom:0}
+.id-expand .photo-actions{flex-wrap:wrap}
+.id-expand .photo-actions>*{min-width:98px;font-size:12px}
+.id-expand .file-name:not(:empty){color:inherit;font-weight:600;padding:6px}
+.proof-remove{margin-top:8px}
+.proof-remove input{width:18px;min-height:18px;flex:none}
+.profile-link .badge{white-space:nowrap;font-size:13px}
+@media(prefers-reduced-motion:no-preference){
+  .id-expand{transition:grid-template-rows .32s cubic-bezier(.23,1,.32,1),opacity .18s}
+  .id-expand[inert]{transition:grid-template-rows .2s ease,opacity .15s,visibility 0s .2s}
+  .id-expand:not([inert]) .photo-actions{animation:id-open .37s cubic-bezier(.28,1.42,.5,1)}
+  @keyframes id-open{from{transform:translateY(-10px) scale(.96)}to{transform:none}}
+}

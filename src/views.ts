@@ -44,7 +44,7 @@ export function refreshQuoteCounts(){
     el.setAttribute('aria-label',n+' open quotes')
   }
 }
-const nav=()=>`<nav aria-label="Main">${(current().role==='provider'?workerTabs:tabs).map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}${id==='emergency'?quoteCount():''}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms','delete'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
+const nav=()=>`<nav aria-label="Main">${(current().role==='provider'?workerTabs:tabs).map(([id,symbol,text])=>button('tab:'+id,`<span>${icon(symbol,19)}${id==='emergency'?quoteCount():''}</span>${text}`,(ui.page===id||(['favorites','transactions','privacy','terms'].includes(ui.page)&&id==='profile')?'active ':'')+(id==='emergency'?'danger':''))).join('')}</nav>`
 const introSlides=[
   ['Every service, one app','Plumbers, electricians, drivers, cleaners and more — verified and ready near you.'],
   ['Book in a few taps','Compare ratings and prices, chat with providers, and book the right person instantly.'],
@@ -105,7 +105,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.14</p></main>`
+      <p class="note">HelpAura 1.15</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -195,14 +195,22 @@ function voiceInput(){
     ${button('record',icon('Mic',17)+' Record','line mediaBtn')}</div>
     <div class="preview"></div><small class="media-status" role="status"></small></section>`
 }
+function cameraControls(id=false){
+  return `<div class="camera-consent stack" hidden>
+    <strong>Allow camera access?</strong>
+    <p>${id?'Take a photo of your sample ID. It stays on this device.':'Take a photo of the issue. You can review it before sending your request.'}</p>
+    <div class="row">${button('camera-close','Not now','link')}${button('camera-allow','Allow camera','primary yellow')}</div>
+  </div>
+  <div class="camera-view" hidden><video autoplay muted playsinline></video>
+    <div class="row">${button('camera-close','Cancel','link')}${button('capture',icon('Camera',18)+' Capture','primary yellow','','disabled')}</div></div>
+  <small class="media-status" role="status"></small>`
+}
 function photoInput(){
-  return `<section class="photo-input"><strong>Issue photo</strong><div class="photo-actions">
+  return `<section class="photo-input camera-input"><strong>Issue photo</strong><div class="photo-actions">
     ${button('camera',icon('Camera',18)+' Take photo','line mediaBtn')}
     <label class="upload mediaBtn">${icon('ImagePlus',18)}Gallery
     <input type="file" name="photo" accept="image/*" aria-label="Issue photo"></label></div>
-    <div class="camera-view" hidden><video autoplay muted playsinline></video>
-    <div class="row">${button('camera-close','Cancel','link')}${button('capture',icon('Camera',18)+' Capture','primary yellow')}</div></div>
-    <div class="preview"></div><small class="media-status" role="status"></small></section>`
+    ${cameraControls()}<div class="preview"></div></section>`
 }
 function descriptionFields(urgent:boolean,book=false){
   return `<label>${urgent?'What happened?':'Job description'}<textarea name="details" rows="3" ${book?'':'required'} maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'What do you need help with?'}"></textarea></label>
@@ -238,18 +246,33 @@ export const proofTypes=['Government ID','Police clearance certificate (PCC)','W
 export const idTypes=['Aadhaar','Driving licence','Voter ID','PAN card','Passport']
 export const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
 const proofHelp='<small>Use sample documents only. Files stay on this device and are marked unverified. PDF, JPG or PNG up to 5 MB each.</small>'
-function proofField(i:number,required=false){
+function proofField(i:number){
   const label=proofTypes[i]
   return `<div class="proof stack">
-    <label class="upload">${icon('FileText',18)}<span>${label}${required?' *':' (optional)'}</span>${icon('Plus',18)}
-    <input type="file" name="proof${i}" aria-label="${label}" ${required?'required':''} accept="image/jpeg,image/png,application/pdf"></label>
+    <label class="upload">${icon('FileText',18)}<span>${label} (optional)</span>${icon('Plus',18)}
+    <input type="file" name="proof${i}" aria-label="${label}" accept="image/jpeg,image/png,application/pdf"></label>
     ${(current().documents||[]).filter(d=>d.kind===label).map(d=>`<label class="line"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
     <small aria-live="polite"></small></div>`
 }
 function identityFields(register=false){
-  return `${proofHelp}<label>Government ID type<select name="idType" ${register||current().registered?'required':''}>
-    <option value="">Choose ID type</option>${idTypes.map(t=>`<option ${t===current().idType?'selected':''}>${t}</option>`).join('')}</select></label>
-    ${proofField(0,register)}${proofField(1)}`
+  const u=current(),type=u.idType||''
+  const existing=(u.documents||[]).filter(d=>d.kind===proofTypes[0])
+  return `${proofHelp}<div class="id-field">
+    <label>Government ID type<select name="idType" ${register||u.registered?'required':''} aria-controls="id-attachment">
+    <option value="">Choose ID type</option>${idTypes.map(t=>`<option ${t===type?'selected':''}>${t}</option>`).join('')}</select></label>
+    <div class="id-expand" id="id-attachment" ${type?'':'inert'}>
+      <div><div class="camera-input proof stack">
+        <div class="photo-actions">
+          <label class="upload mediaBtn">${icon('FileText',17)}Attach file
+            <input type="file" name="proof0" aria-label="Attach ID file" accept="image/jpeg,image/png,application/pdf" ${register?'required':''} ${type?'':'disabled'}>
+          </label>
+          ${button('camera',icon('Camera',17)+' Take photo','line mediaBtn')}
+        </div>
+        <small class="file-name" aria-live="polite"></small>${cameraControls(true)}
+      </div></div>
+    </div>
+    ${existing.map(d=>`<label class="line proof-remove"><input type="checkbox" name="remove" value="${esc(d.id)}">Remove ${esc(d.name)}</label>`).join('')}
+  </div>${proofField(1)}`
 }
 function choices(name:string,items:{id:string,label:string}[],checked:string[]){
   return `<div class="choices ${name}">${items.map(c=>`<label><input type="checkbox" name="${name}" value="${c.id}" ${checked.includes(c.id)?'checked':''}>${c.label}</label>`).join('')}</div>`
@@ -383,7 +406,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.14</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.15</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -394,21 +417,37 @@ function testBar(){
     ${button('logout',solo?'End test':'Disconnect','disconnect')}
   </div>`
 }
-function post(urgent:boolean){
-  const title=header(urgent?'Emergency service':'Job requests')+`<div class="segments post-tabs ${urgent?'urgent-tabs':''}">
-    ${button('new-request',urgent?'Post emergency':'New request',ui.requests?'':'chosen','','aria-pressed="'+!ui.requests+'"')}
-    ${button('requests',urgent?'My emergencies'+quoteCount():'My requests',ui.requests?'chosen':'','','aria-pressed="'+ui.requests+'"')}</div>`
-  if(ui.requests){
-    const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!!j.urgent===urgent&&!expired(j))
-    if(urgent)jobs.sort((a,b)=>Number(archived(a))-Number(archived(b))||(b.postedAt||0)-(a.postedAt||0))
-    return title+`<div class="stack inset request-list">
-      ${urgent&&jobs.some(j=>j.id===ui.posted)?`<div class="success sent row"><strong class="line" role="status">${icon('CircleCheck',18)} Priority request saved</strong>${solo?button('swap','Open worker screen','link'):''}</div>`:''}
-      ${jobs.map(j=>jobCard(j,false)).join('')||
-      empty(urgent?'Your emergency posts and worker quotes will appear here.':'Your job requests and provider quotes will appear here.')+
-      button('new-request',urgent?'Post an emergency':'Post a request',urgent?'primary red':'primary yellow')}</div>`
-  }
+function emergencyPager(){
+  const tabs=['Post emergency','My emergencies']
+  return header('Emergency service')+`<div class="booking-pager request-pager" style="--page:${Number(ui.requests)}">
+    <div class="segments post-tabs urgent-tabs" role="tablist" aria-label="Emergency">
+      ${tabs.map((label,i)=>button(i?'requests':'new-request',label+(i?quoteCount():''),'','',
+        `role="tab" id="urgent-tab-${i}" aria-controls="urgent-panel-${i}"`)).join('')}
+    </div>
+    <div class="booking-window"><div class="booking-track">
+      <section class="booking-page" id="urgent-panel-0" role="tabpanel" aria-labelledby="urgent-tab-0">${postForm(true)}</section>
+      <section class="booking-page" id="urgent-panel-1" role="tabpanel" aria-labelledby="urgent-tab-1">${requestList(true)}</section>
+    </div></div>
+  </div>`
+}
+
+export function requestList(urgent:boolean){
+  const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!!j.urgent===urgent&&!expired(j))
+  if(urgent)jobs.sort((a,b)=>Number(archived(a))-Number(archived(b))||(b.postedAt||0)-(a.postedAt||0))
+  return `<div class="stack inset request-list">
+    ${urgent&&jobs.some(j=>j.id===ui.posted)?`<div class="success sent row"><strong class="line" role="status">${icon('CircleCheck',18)} Priority request saved</strong>${solo?button('swap','Open worker screen','link'):''}</div>`:''}
+    ${jobs.map(j=>jobCard(j,false)).join('')||
+    empty(urgent?'Your emergency posts and worker quotes will appear here.':'Your job requests and provider quotes will appear here.')+
+    button('new-request',urgent?'Post an emergency':'Post a request',urgent?'primary red':'primary yellow')}</div>`
+}
+
+function post(){
+  const title=header('Job requests')+`<div class="segments post-tabs">
+    ${button('new-request','New request',ui.requests?'':'chosen','','aria-pressed="'+!ui.requests+'"')}
+    ${button('requests','My requests',ui.requests?'chosen':'','','aria-pressed="'+ui.requests+'"')}</div>`
+  if(ui.requests)return title+requestList(false)
   const posted=db.jobs.find(j=>j.id===ui.posted)
-  if(posted&&!urgent){
+  if(posted){
     const help=sharedWork?'Shared with pilot providers. Check My requests for quotes.':
       paired?'Shared with your test worker.':'Saved to the local provider dashboard. No external provider has been contacted.'
     return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>Job posted</h2>
@@ -417,7 +456,11 @@ function post(urgent:boolean){
       ${button('requests','View my requests','primary wide')}
       ${button('again','Post another','link')}</div>`
   }
-  return title+`<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',20)}<div><h3>Needs fixing right now?</h3><p>This won’t contact emergency services.</p></div></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
+  return title+postForm(false)
+}
+
+export function postForm(urgent:boolean){
+  return `<form id="post" class="inset">${urgent?`<div class="warning">${icon('Siren',20)}<div><h3>Needs fixing right now?</h3><p>This won’t contact emergency services.</p></div></div>`:paired?'<p>This job will be shared with your paired provider.</p>':'<p>Describe the work and compare provider quotes in My requests.</p>'}
   ${urgent&&(paired||sharedWork)?button('sample-issue','Fill sample emergency','mediaBtn center wide'):''}
   <div><strong>Service type</strong>${categoryRow(true)}</div>
   ${urgent?'':field('title','Job title','e.g. Fix leaking bathroom tap','text','maxlength="80"')}
@@ -447,21 +490,12 @@ function profile(){
   ${u.documents?.map(d=>`<div class="line">${icon('FileText',18)}<div>${esc(d.kind===proofTypes[0]&&u.idType?u.idType:d.kind)}<small>${esc(d.name)} · Unverified</small></div></div>`).join('')||'<p>Add ID, police clearance or work certificates in Edit.</p>'}</div>
   ${themeSwitch()}<div class="card menu">${links.slice(2).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
+  ${button('logout',icon('LogOut',18)+(inCloud()&&!sharedWork?' Disconnect':' Log out'),'primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   if(ui.page==='profile')return header('My profile')+`<div class="stack inset">
-  ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+icon('ChevronRight',19),'card line profile-link','Edit profile')}
+  ${button('modal:edit',portrait()+`<strong>${esc(u.name)}</strong>`+'<span class="line badge">'+icon('Pencil',15)+' Edit</span>','card line profile-link','Edit profile')}
   ${themeSwitch()}<div class="card menu">${links.map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')}</div>
   ${!otpEnabled&&!paired?testOptions():''}
-  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()?'':button('page:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
-  if(ui.page==='delete')return header('Delete account','back')+`<form id="delete-account" class="inset">
-    <h2>Are you sure?</h2><p>Deleting your account removes your profile, requests and messages from this device. This cannot be undone.</p>
-    <label>Why are you leaving?<textarea name="reason" required rows="3" maxlength="240" placeholder="Tell us why"></textarea></label>
-    ${button('confirm-delete','Continue','primary outline')}
-    <section hidden class="stack">
-      <label>Type delete to confirm<input name="confirmation" disabled autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      ${submit('Delete my account','red')}
-    </section>
-    ${button('back','Keep my account','link center')}</form>`
+  ${button('logout',icon('LogOut',18)+' Log out','primary wide outline')}${inCloud()&&!sharedWork?'':button('modal:delete',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
   if(ui.page==='favorites')content=providers.filter(p=>u.favorites.includes(p.id)).map(p=>button('provider:'+p.id,avatar(p.name)+`<span><strong>${esc(p.name)}</strong><small>${p.job}</small></span>`+icon('ChevronRight'),'card line who')).join('')||empty('Tap the heart on a provider profile to save them here.')
@@ -582,7 +616,8 @@ export function view(){
   switch(ui.page){
     case 'home':body=home();break
     case 'bookings':return `<main class="bookings">${banner}${bookingsPage()}</main>${nav()}`
-    case 'post':case 'emergency':body=post(ui.page==='emergency');break
+    case 'post':body=post();break
+    case 'emergency':return '<main class="bookings emergency">'+banner+emergencyPager()+'</main>'+nav()
     default:body=profile()
   }
   return `<main>${banner}${body}</main>${nav()}`
@@ -591,6 +626,20 @@ export function sheetView(){
   const u=current(), p=selected()
   let title='',body=''
   switch(ui.modal){
+    case 'delete':{
+      title='Delete account?'
+      const explanation=sharedWork?'This deletes your login for both roles, pilot membership, requests and attachments, and profiles and files on this device. Other customers keep their booking history. Complete or cancel accepted bookings first. Rejoining requires a new invitation.':paired?'This ends the temporary test and clears the test profiles and files on this device.':
+        'This removes your profile, documents, requests and messages from this device.'
+      body=`<form id="delete-account">
+        <p>${explanation} This cannot be undone.</p>
+        <label><span>Type <strong>delete</strong> to confirm</span>
+          <input name="confirmation" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        </label>
+        ${submit('Delete my account','red')}
+        ${button('close','Keep my account','primary outline wide','','autofocus')}
+      </form>`
+      break
+    }
     case 'logout':{
       title=inCloud()&&!sharedWork?'Disconnect from Supabase?':solo?'End this test?':paired?'Disconnect both devices?':'Log out of HelpAura?'
       body=`<div class="stack logout-check">

@@ -171,7 +171,7 @@ export async function addPhoto(input:HTMLInputElement){
 let recording:{form:HTMLFormElement,stop:()=>void}|undefined
 export function stopRecording(){recording?.stop()}
 export function mediaPending(form:HTMLFormElement){
-  return !!form.querySelector('[data-busy],input[type=file]:disabled')
+  return !!form.querySelector('[data-busy],input[name=photo]:disabled')
 }
 export async function record(form:HTMLFormElement,btn:HTMLElement){
   if(recording){stopRecording();return}
@@ -231,47 +231,66 @@ export async function removeProofs(files:{id:string}[]){
   })
 }
 
-let camera:{form:HTMLFormElement,stream?:MediaStream}|undefined
+type CameraSession={form:HTMLFormElement,section:HTMLElement,stream?:MediaStream}
+let camera:CameraSession|undefined
 export function closeCamera(){
   if(!camera)return
-  const {form,stream}=camera
+  const {section,stream}=camera
   camera=undefined
-  form.querySelector('.photo-input .media-status')!.textContent=''
   stream?.getTracks().forEach(track=>track.stop())
-  const panel=form.querySelector<HTMLElement>('.camera-view')!
-  panel.hidden=true
-  panel.querySelector('video')!.srcObject=null
-  delete panel.dataset.busy
-  form.querySelector<HTMLElement>('.photo-actions')!.hidden=!!draft(form).photo
+  section.querySelector('video')!.srcObject=null
+  section.querySelector<HTMLElement>('.camera-view')!.hidden=true
+  section.querySelector<HTMLElement>('.camera-consent')!.hidden=true
+  section.querySelector<HTMLElement>('.photo-actions')!.hidden=false
+  section.querySelector('.media-status')!.textContent=''
+  delete section.dataset.busy
 }
-export async function startCamera(form:HTMLFormElement){
+export function askCamera(el:HTMLElement){
   closeCamera()
-  const panel=form.querySelector<HTMLElement>('.camera-view')!
+  const section=el.closest<HTMLElement>('.camera-input')!
+  camera={form:el.closest('form')!,section}
+  section.querySelector<HTMLElement>('.photo-actions')!.hidden=true
+  section.querySelector('.media-status')!.textContent=''
+  const prompt=section.querySelector<HTMLElement>('.camera-consent')!
+  prompt.hidden=false
+  prompt.querySelector<HTMLButtonElement>('[data-act=camera-allow]')!.focus({preventScroll:true})
+  prompt.scrollIntoView({block:'nearest'})
+}
+export async function startCamera(){
+  const active=camera
+  if(!active)return
+  const {form,section}=active
+  const panel=section.querySelector<HTMLElement>('.camera-view')!
   const video=panel.querySelector('video')!
-  const status=form.querySelector('.photo-input .media-status')!
-  const active:NonNullable<typeof camera>={form}
-  camera=active
+  const status=section.querySelector('.media-status')!
+  const capture=panel.querySelector<HTMLButtonElement>('[data-act=capture]')!
+  capture.disabled=true
+  section.querySelector<HTMLElement>('.camera-consent')!.hidden=true
   panel.hidden=false
-  panel.dataset.busy='yes'
-  form.querySelector<HTMLElement>('.photo-actions')!.hidden=true
+  section.dataset.busy='yes'
   status.textContent='Opening camera…'
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1440}},audio:false})
     if(camera!==active||!form.isConnected){stream.getTracks().forEach(t=>t.stop());return}
-    camera.stream=stream
+    active.stream=stream
     video.srcObject=stream
     await video.play()
+    if(camera!==active)return
+    capture.disabled=false
     status.textContent=''
+    panel.scrollIntoView({block:'nearest'})
   }catch{
     if(camera!==active)return
     closeCamera()
-    status.textContent='Camera unavailable. Allow camera access or choose a photo from Gallery.'
+    status.textContent='Camera unavailable. Allow camera access in app or browser settings and try again, or choose a file.'
   }
 }
-export async function capturePhoto(form:HTMLFormElement){
-  const video=form.querySelector('video')!
+export async function capturePhoto(){
   const active=camera
-  if(!active||active.form!==form||!video.videoWidth)return
+  if(!active)return
+  const {form,section}=active
+  const video=section.querySelector('video')!
+  if(!video.videoWidth)return
   const canvas=document.createElement('canvas')
   const factor=Math.min(1,1440/Math.max(video.videoWidth,video.videoHeight))
   canvas.width=Math.round(video.videoWidth*factor)
@@ -280,7 +299,18 @@ export async function capturePhoto(form:HTMLFormElement){
   const blob=await new Promise<Blob|null>(ok=>canvas.toBlob(ok,'image/jpeg',0.84))
   if(camera!==active)return
   closeCamera()
-  if(!blob){form.querySelector('.photo-input .media-status')!.textContent='Could not capture the photo. Try again.';return}
+  if(!blob){section.querySelector('.media-status')!.textContent='Could not capture the photo. Try again.';return}
+  const proof=section.querySelector<HTMLInputElement>('[name=proof0]')
+  if(proof){
+    // Use the same validation and device-only storage as a selected file.
+    try{
+      const transfer=new DataTransfer()
+      transfer.items.add(new File([blob],'ID-photo.jpg',{type:'image/jpeg'}))
+      proof.files=transfer.files
+      proof.dispatchEvent(new Event('change',{bubbles:true}))
+    }catch{section.querySelector('.media-status')!.textContent='Could not attach this photo. Choose a file instead.'}
+    return
+  }
   draft(form).photo=blob
   previewDraft(form,'photo')
 }

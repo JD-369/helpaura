@@ -38,7 +38,7 @@ async function test(width,height,full){
   await fill('reason','Schedule changed');await send();await click('past');await contains('Flat 4 test')
   await click('tab:profile');await click('page:favorites');await click('provider:p1')
   await click('modal:chat');await contains('<b>test</b>');await click('close');await click('back');await click('back')
-  for(const section of ['transactions','privacy','terms','delete']){await click('page:'+section);await click('back')}
+  for(const section of ['transactions','privacy','terms']){await click('page:'+section);await click('back')}
   await click('tab:post');await fill('title','Replace light');await click('trade:electrician')
   await fill('details','LED bulb');await fill('date','2099-09-20');await fill('time','10:00');await fill('endDate','2099-09-20');await fill('endTime','11:00');await fill('budget','425');await fill('address','Test street');await send()
   await contains('Job posted');await click('requests')
@@ -70,8 +70,11 @@ async function test(width,height,full){
     await fill('contact','user@example.org');await fill('password','wrong');await send()
     await page.getByText(/Check your local/).waitFor()
     await fill('password','Example-1234');await send();await click('tab:profile')
-    await click('page:delete');await click('confirm-delete');assert.ok(await page.locator('[name=confirmation]').isHidden())
-    await fill('reason','Finished testing');await click('confirm-delete')
+    await click('modal:delete')
+    await page.locator('#sheet[open] #delete-account').waitFor()
+    await page.getByText('Keep my account').click()
+    await contains('Sample User')
+    await click('modal:delete')
     await fill('confirmation','no');await send();await contains('Type delete exactly')
     await fill('confirmation','delete');await send();await contains('I need a service')
   }

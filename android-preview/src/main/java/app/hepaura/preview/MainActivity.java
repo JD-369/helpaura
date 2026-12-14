@@ -295,7 +295,7 @@ public final class MainActivity extends Activity {
                 String permission = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])
                         ? Manifest.permission.CAMERA : Manifest.permission.RECORD_AUDIO;
                 if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
-                    request.grant(new String[]{ PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+                    request.grant(resources);
                 } else {
                     pendingCapture = request;
                     requestPermissions(new String[]{ permission }, CAPTURE_PERMISSION);
