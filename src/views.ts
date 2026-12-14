@@ -2,7 +2,8 @@ import { nextStep, needsReview, elapsedWork } from './journey.ts'
 import { workNow, workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
-import { canQuote } from './model.ts'
+import { maxPhotos } from './media.ts'
+import { canQuote, savedPlaces } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
 import { billableText, rateUnits, type RateUnit, refundFor, travelDeduction, durationText } from './pricing.ts'
@@ -131,7 +132,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.21</p></main>`
+      <p class="note">HelpAura 1.22</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -243,17 +244,17 @@ function cameraControls(id=false){
   </div>
   <small class="media-status" role="status"></small>`
 }
-function photoInput(label="Issue photo"){
-  return `<section class="photo-input camera-input"><strong>${label}</strong><div class="photo-actions">
+function photoInput(label="Issue photo",multiple=false){
+  return `<section class="photo-input camera-input"><div class="row"><strong>${label}</strong>${multiple?`<small class="photo-count" aria-live="polite">0 / ${maxPhotos}</small>`:''}</div><div class="photo-actions">
     ${button('camera',icon('Camera',18)+' Take photo','line mediaBtn')}
     <label class="upload mediaBtn">${icon('ImagePlus',18)}Gallery
-    <input type="file" name="photo" accept="image/*" aria-label="${label}"></label></div>
+    <input type="file" name="photo" accept="image/*" ${multiple?'multiple':''} aria-label="${label}"></label></div>
     ${cameraControls()}<div class="preview"></div></section>`
 }
 function descriptionFields(urgent:boolean,book=false){
   const summary=urgent?field('title','What happened?','e.g. Burst pipe under the sink','text','maxlength="80"'):''
   return `${summary}<label>${urgent?'More details (optional)':'Job description'}<textarea name="details" rows="${urgent?2:3}" ${book||urgent?'':'required'} maxlength="600" placeholder="${urgent?'Anything the worker should know?':'What do you need help with?'}"></textarea></label>
-${inCloud()&&!sharedWork?'<small>Supabase test · Text only. Use a fictional address.</small>':photoInput()+voiceInput()}`
+${inCloud()&&!sharedWork?'<small>Supabase test · Text only. Use a fictional address.</small>':photoInput(book?'Issue photo':'Issue photos',!book)+voiceInput()}`
 }
 function geoAction(){
   return `<div class="geo">${button('locate',icon('MapPin',16)+' Use current location','line link')}
@@ -372,21 +373,23 @@ const mediaTag=(id?:string,photo=false)=>!id?'':photo?
   `<audio controls preload="metadata" aria-label="Voice note" data-media="${esc(id)}"></audio>`
 function contactButtons(j:Job){
   if(inCloud()&&!sharedWork)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat','line link')
-  if(solo||sharedWork)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line link')
-  return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${button('call:'+j.id,icon('Phone',17)+' Call in app','line')}</div>`
+  const call=j.testPaid
+    ?solo?'<small>Test paid · Calls need two devices</small>':button('call:'+j.id,icon('Phone',17)+' Call in app','line')
+    :j.owner===db.session?button('payment:'+j.id,'Test payment','line'):'<small>Calls unlock after test payment</small>'
+  return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${call}</div>`
 }
 function thread(j:Job){
   return `<small>${esc(j.title)} · ${jobStatus(j)}</small>
     <div class="messages">${(j.messages||[]).map(m=>`<span class="${m.sender===db.session?'mine':''}">${esc(m.text)}${mediaTag(m.voice)}</span>`).join('')||'<small>Send a message.</small>'}</div>
     <form id="thread">${inCloud()&&!sharedWork?'':voiceInput()}<div class="line"><input name="message" placeholder="Message" aria-label="Message" maxlength="600" autocomplete="off"><button type="submit" aria-label="Send message" class="round yellow">${icon('Send',18)}</button></div>
     <div class="error" role="alert"></div></form>
-    ${solo||inCloud()?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
+    ${!j.testPaid||solo||inCloud()&&!sharedWork?'':button('call:'+j.id,icon('Phone',17)+' Call in app','line center link')}`
 }
 function homeTop(){
   const u=current()
   return `<div class="row masthead">
   <span class="wordmark">Help<span>Aura</span></span>
-  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><strong class="line">${esc(u.city)} ${icon('ChevronDown',14)}</strong></span>`,'location')}
+  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><strong class="line"><span class="location-text">${esc(u.address||u.city)}</span> ${icon('ChevronDown',14)}</strong></span>`,'location')}
   ${button('modal:alerts',icon('Bell')+(u.unread?'<i></i>':''),'round','Notifications, '+u.unread+' new')}</div>
   <div class="promo" role="region" aria-label="Service offers">
     ${button('pause-offers','<span></span>','offer-pause','Pause offers','aria-pressed="false"')}
@@ -448,7 +451,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.21</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.22</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -513,10 +516,10 @@ function profile(){
     const temporary=inCloud()&&!sharedWork
     return header('My profile')+`<div class="stack inset">
       ${button('modal:edit',identity+edit,'card line profile-link','Edit profile','aria-haspopup="dialog"')}
-      ${themeSwitch()}<div class="card menu">${menu}</div>
+      ${themeSwitch()}<div class="card menu">${button('modal:location',icon('MapPin')+'<span>Saved addresses</span>'+savedPlaces(u).length+icon('ChevronRight',17))}${menu}</div>
       ${!otpEnabled&&!paired?testOptions():''}
       ${button('logout',icon('LogOut',18)+(worker&&temporary?' Disconnect':' Log out'),'primary wide outline')}
-      ${temporary?'':button('modal:remove',icon('Trash2',17)+' Remove from this device','line danger center')}</div>`
+      ${temporary?'':button('modal:remove',icon('Trash2',17)+' Delete account','line danger center')}</div>`
   }
   const title=links.find(([id])=>id===ui.page)![2]
   let content=''
@@ -709,7 +712,7 @@ export function jobDetails(j:Job,pro:boolean){
   ${!pro&&j.urgent?quoteList(j,false):''}
   ${pro?'':receipt(j)}
   ${j.details&&j.details!==j.title?`<p>${esc(j.details)}</p>`:''}
-  ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
+  ${[j.photo,...(j.extraPhotos||[])].map(id=>mediaTag(id,true)).join('')}${mediaTag(j.voice)}
   <div class="info">${j.urgent?'Posted':'Start'} <span>${esc(date)}</span>
   ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${rateLabel(s.rate,s.unit)}</span>`:''}
   Address <span>${esc(j.address)}</span></div>
@@ -789,7 +792,7 @@ export function sheetView(){
   let title='',body=''
   switch(ui.modal){
     case 'remove':{
-      title='Remove from this device?'
+      title='Delete account from this device?'
       const explanation=sharedWork?'You’ll be signed out. This removes both local profiles and documents for this login from this device. Your HelpAura account, bookings, messages and attachments stay on the server. You can sign in again. Providers will need to register again here.':paired?'This ends the temporary test and clears the test profiles and files on this device.':
         'This removes your profile, documents, requests and messages from this device.'
       body=`<form id="remove-profile">
@@ -797,7 +800,7 @@ export function sheetView(){
         <label><span>Type <strong>remove</strong> to confirm</span>
           <input name="confirmation" autocomplete="off" autocapitalize="none" spellcheck="false" required>
         </label>
-        ${submit('Remove from this device','red')}
+        ${submit('Delete account','red')}
         ${button('close','Keep on this device','primary outline wide','','autofocus')}
       </form>`
       break
@@ -857,12 +860,21 @@ export function sheetView(){
       </div>`
       break
     }
-    case 'location':
-      title='Your location'
-      body=`<form id="set-location">${geoAction()}${cityInput()}
-      ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
-      ${submit('Save location','yellow')}</form><h3 class="quick-title">Choose a city</h3>`+locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
+    case 'location':{
+      title='Saved addresses'
+      const places=savedPlaces(u)
+      body=`<div class="saved-places">${places.map((place,i)=>{
+        const active=place.address===u.address&&place.city===u.city
+        return `<div class="row place">
+          ${button('pick-address:'+i,icon('MapPin',18)+`<span><strong>${esc(place.address)}</strong><small>${esc(place.city)}</small></span>`+(active?icon('Check',17):''),'line','','aria-pressed="'+active+'"')}
+          ${button('forget-address:'+i,icon('Trash2',16),'round','Remove saved address '+(i+1))}
+        </div>`
+      }).join('')}</div>
+      <form id="set-location"><h3>Add an address</h3>${geoAction()}${cityInput()}
+      ${field('address','Address','House / flat, street, area','text','maxlength="200"')}
+      ${submit('Save and use address','yellow')}</form><h3 class="quick-title">Choose a city</h3>`+locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
       break
+    }
     case 'alerts':
       title='Notifications'
       body=u.notices.map(n=>`<article class="notice"><div class="row"><strong>${esc(n.title)}</strong><small>${n.time}</small></div><p>${esc(n.body)}</p></article>`).join('')||empty('You’re all caught up.')
@@ -903,6 +915,15 @@ export function sheetView(){
       const j=getJob()!,b=j.quotes!.find(b=>b.id===ui.bid)!
       title='Worker profile'
       body=workerPreview(j,b)
+      break
+    }
+    case 'payment':{
+      const j=getJob()!
+      title='Confirm test payment?'
+      body=`<form id="test-payment"><h3>${esc(j.title)}</h3>
+        <strong>${j.budget?formatPrice(j.budget):'Rate on request'}</strong>
+        <p>Simulation only. No money will be charged. This unlocks in-app calls for this booking. Worker earnings still require your confirmation after the work is finished.</p>
+        ${submit('Confirm test payment','yellow')}${button('close','Go back','link center')}</form>`
       break
     }
     case 'depart':

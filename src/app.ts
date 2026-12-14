@@ -12,11 +12,11 @@ import { idTypes, weekdays, proofTypes } from './views.ts'
 import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
-import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
+import { savedPlaces, choosePlace, storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
 import { categoryName, jobDetails, postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
 
 import { quote, asUnit, billableText, rateTotal, expiration, refundFor } from './pricing.ts'
-import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, usePhoto, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
+import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, usePhoto, refreshMedia, draft, addPhoto, removePhoto, maxPhotos, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
 import { callJob, validateCall, endCall } from './calls.ts'
 try{if(localStorage.getItem('helpaura.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}
 const root=document.querySelector<HTMLElement>('#app')!
@@ -119,7 +119,7 @@ function flash(message:string){
 }
 let dismissal:Animation|undefined
 function dismissSheet(){
-  if(reduced()||!sheet.open)return closeSheet()
+  if(document.hidden||reduced()||!sheet.open)return closeSheet()
   if(dismissal||sheet.querySelector('form[data-pending]'))return
   const y=sheet.style.transform||'none'
   dismissal=sheet.animate([{transform:y,opacity:1},{transform:'translateY('+(y==='none'?42:185)+'px)',opacity:0}],{duration:145,easing:'ease-in'})
@@ -312,6 +312,15 @@ async function workerStep(j:Job,step:WorkerStep,code=''){
 async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
   const j=getJob(),u=current()
   if(!j||archived(j)||expired(j))throw Error('This job is no longer active.')
+  if(form.id==='test-payment'){
+    if(j.owner!==u.id||!canContact(j)||j.testPaid)throw Error('Test payment unavailable.')
+    if(sharedWork)await cloudAction('test_payment',{id:j.id})
+    else{
+      j.testPaid=true
+      sendPair('test_payment',j.id)
+    }
+    return render(true,'Test payment confirmed')
+  }
   if(form.id==='start-journey')return workerStep(j,'depart')
   if(form.id==='verify-arrival')return workerStep(j,'verify',value('arrival'))
   if(form.id==='worker-cancel'){
@@ -486,7 +495,30 @@ function handle(action:string,el:HTMLElement){
       ui.trade='plumber';ui.posted='';ui.past=false;ui.requests=false
       ui.page=value;break
     case 'modal':if(!activeAuth)modal(value);return
-    case 'city':u.city=locations[Number(value)];ui.category='';ui.query='';break
+    case 'pick-address':case 'forget-address':{
+      const places=savedPlaces(u),place=places[Number(value)]
+      if(!place||ui.modal!=='location')return
+      if(cmd==='forget-address'){
+        u.addresses=places.filter(p=>p!==place)
+        if(place.address===u.address&&place.city===u.city){
+          const next=u.addresses[0]
+          u.address=next?.address||''
+          u.city=next?.city||u.city
+        }
+        render()
+        return modal('location')
+      }
+      choosePlace(u,place.city,place.address)
+      ui.category='';ui.query=''
+      break
+    }
+    case 'city':{
+      const city=locations[Number(value)]
+      const place=savedPlaces(u).find(p=>p.city===city)
+      choosePlace(u,city,place?.address||'')
+      ui.category='';ui.query=''
+      break
+    }
     case 'offer':return offers?.go(Number(value))
     case 'pause-offers':return offers?.toggle()
     case 'request':ui.page='post';ui.requests=false;ui.posted='';ui.trade=ui.category||'plumber';break
@@ -524,6 +556,12 @@ function handle(action:string,el:HTMLElement){
       if(canContact(getJob()))modal('thread')
       return
     }
+    case 'payment':{
+      ui.target=value
+      const j=getJob()
+      if(j&&j.owner===db.session&&canContact(j)&&!j.testPaid)modal('payment')
+      return
+    }
     case 'call':return callJob(value)
     case 'theme':{
       const theme=document.documentElement.dataset.theme==='dark'?'light':'dark'
@@ -539,6 +577,7 @@ function handle(action:string,el:HTMLElement){
     case 'camera-close':return closeCamera()
     case 'capture':return capturePhoto()
     case 'record':return record(el.closest('form')!,el)
+    case 'drop-photo':return removePhoto(el.closest('form')!,Number(value))
     case 'discard':return discard(el.closest('form')!,value)
     case 'trade':{
       ui.trade=value
@@ -794,7 +833,7 @@ document.addEventListener('submit',async e=>{
   }
   if(form.dataset.pending)return
   if(mediaPending(form))return error('Finish recording or preparing the photo first.')
-  if(['start-journey','verify-arrival','worker-cancel','review-work'].includes(form.id)){
+  if(['test-payment','start-journey','verify-arrival','worker-cancel','review-work'].includes(form.id)){
     const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
     form.dataset.pending='yes'
     submit.disabled=true
@@ -848,7 +887,7 @@ document.addEventListener('submit',async e=>{
     }finally{
       delete form.dataset.pending
       buttons.forEach(b=>b.disabled=false)
-      submit.textContent='Remove from this device'
+      submit.textContent='Delete account'
     }
     return
   }
@@ -878,11 +917,12 @@ document.addEventListener('submit',async e=>{
     modal('chat');sheet.querySelector('input')?.focus()
   }
   if(form.id==='set-location'){
-    Object.assign(u,{city:value('city'),address:value('address')})
+    choosePlace(u,value('city'),value('address'))
     ui.query='';ui.category=''
     return render(false,'Location updated')
   }
   if(form.id==='edit'||registering){
+    const existing=savedPlaces(u)
     const details={portrait:value('portrait')||u.portrait,name:value('name'),phone:value('phone'),email:value('email'),address:value('address'),city:value('city')}
     if(value('phone')&&!phoneValid(value('phone')))return error('Enter a valid phone number.')
     if(u.role==='provider'){
@@ -926,7 +966,8 @@ document.addEventListener('submit',async e=>{
       }catch{return error('Could not save documents. Check available storage.')}
       finally{delete form.dataset.pending}
     }
-    Object.assign(u,details)
+    Object.assign(u,details,{addresses:existing})
+    choosePlace(u,details.city,details.address)
     return render(false,'Profile updated')
   }
   if(form.id==='cancel-job'){
@@ -1179,6 +1220,7 @@ function updateSession(){
   const active=getJob()
   // A second device may have already advanced the job while a dialog was open.
   const obsolete=ui.modal==='arrival'?!active?.arrivalCode:
+    ui.modal==='payment'?!canContact(active)||active?.testPaid:
     ui.modal==='review'?!active||!needsReview(active):
     ui.modal==='cancel'?!active||archived(active)||active.verifiedAt:
     ui.modal==='verify'?!active||nextStep(active)!=='verify':
@@ -1199,6 +1241,9 @@ function updateSession(){
     const updated=document.createElement('div')
     updated.innerHTML=sheetView()
     messages.replaceChildren(...updated.querySelector('.messages')!.childNodes)
+    const call=updated.querySelector('[data-act^="call:"]')
+    if(call&&!sheet.querySelector('[data-act^="call:"]'))sheet.querySelector('#thread')!.after(call)
+    refreshJob()
     refreshMedia()
     messages.scrollTop=messages.scrollHeight
     return
@@ -1312,7 +1357,8 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     const j=data as Job
     const item:Job={id,owner:'customer',title:clean(j.title),details:clean(j.details),category:clean(j.category,32),
       address:clean(j.address,200),phone:clean(j.phone,20),date:'',budget:0,urgent:!!j.urgent,
-      photo:mediaId(j.photo),voice:mediaId(j.voice),providerId:clean(j.providerId,12)||undefined}
+      photo:mediaId(j.photo),extraPhotos:Array.isArray(j.extraPhotos)?j.extraPhotos.slice(0,maxPhotos-1).map(mediaId).filter((v):v is string=>!!v):undefined,
+      voice:mediaId(j.voice),providerId:clean(j.providerId,12)||undefined}
     if(!categories.some(c=>c.id===item.category))return
     if(item.urgent){
       if(!Number.isFinite(j.expiresAt))return
@@ -1345,6 +1391,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       ui.page='bookings';ui.past=false
     }
     else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned)job.assigned='provider'
+    else if(kind==='test_payment'&&pro&&job.assigned===db.session)job.testPaid=true
     else if(kind==='worker_cancel'&&!pro&&nextStep(job)==='depart'&&clean(data)){
       job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,false)}
     }else if(kind==='cancel'&&pro&&!job.verifiedAt&&clean(data)){

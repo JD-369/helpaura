@@ -1,5 +1,6 @@
 import { sendPair } from './pair.ts'
-import { db, paired, uid, canContact, providerName, type Job } from './model.ts'
+import { cloudAction } from './cloud.ts'
+import { db, sharedWork, paired, uid, canContact, providerName, type Job } from './model.ts'
 import { esc, icon } from './views.ts'
 import { stopRecording } from './media.ts'
 
@@ -12,11 +13,15 @@ const localLine=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('hepa
 let line:Session|undefined
 function signal(c:Session,type:Signal['type'],payload:Partial<Signal>={}){
   const message:Signal={job:c.job,id:c.id,from:c.from,to:c.to,type,...payload}
-  if(paired)sendPair('call',c.job,message)
+  if(sharedWork){
+    void cloudAction('signal',{id:c.job,signal:{id:c.id,type,...payload}}).catch(()=>{
+      if(line===c)endCall('Could not connect. Check your network and booking status.',true)
+    })
+  }else if(paired)sendPair('call',c.job,message)
   else localLine?.postMessage(message)
 }
 function callLabel(job:Job){
-  return job.owner===db.session?providerName(job):db.users.find(u=>u.id===job.owner)?.name||'Customer'
+  return job.owner===db.session?providerName(job):job.customer||db.users.find(u=>u.id===job.owner)?.name||'Customer'
 }
 function statusText(text:string){
   const status=callBox.querySelector('.call-status')
@@ -41,7 +46,9 @@ export function endCall(reason='',remote=false){
   }else{callBox.close();callBox.innerHTML=''}
 }
 export function validateCall(){
-  if(line&&!canContact(db.jobs.find(j=>j.id===line?.job)))endCall()
+  if(!line)return
+  const job=db.jobs.find(j=>j.id===line?.job)
+  if(!job?.testPaid||!canContact(job))endCall()
 }
 function openLine(j:Job,incoming?:Signal){
   stopRecording()
@@ -55,14 +62,14 @@ function openLine(j:Job,incoming?:Signal){
     ${incoming?'<button class="primary yellow" data-phone="answer">Answer</button>':''}
     <button class="primary red" data-phone="end">${icon('PhoneOff',18)} ${incoming?'Decline':'Hang up'}</button></div>`
   if(!callBox.open)callBox.showModal()
-  c.timer=window.setTimeout(()=>{if(line===c)endCall('No answer. Use Pair two devices on the sign-in screen, or open both roles in separate browser tabs.')},30000)
+  c.timer=window.setTimeout(()=>{if(line===c)endCall('No answer. Both people need to have HelpAura open.')},30000)
   return c
 }
 export function callJob(id:string){
   const job=db.jobs.find(j=>j.id===id)
-  if(!job||!canContact(job)||line)return
+  if(!job?.testPaid||!canContact(job)||line)return
   const c=openLine(job)
-  if((!paired&&!localLine)||!window.RTCPeerConnection||!navigator.mediaDevices?.getUserMedia){
+  if((!paired&&!sharedWork&&!localLine)||!window.RTCPeerConnection||!navigator.mediaDevices?.getUserMedia){
     endCall('Audio calling is unavailable in this browser.');return
   }
   signal(c,'ring')
@@ -75,7 +82,7 @@ async function connect(c:Session,caller:boolean){
     const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})
     if(line!==c){mic.getTracks().forEach(t=>t.stop());return}
     c.audio=mic
-    const pc=c.pc=new RTCPeerConnection()
+    const pc=c.pc=new RTCPeerConnection(sharedWork?{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}:{})
     const remote=callBox.querySelector('audio')!
     pc.ontrack=e=>{
       remote.srcObject=e.streams[0]||new MediaStream([e.track])
@@ -106,7 +113,7 @@ async function connect(c:Session,caller:boolean){
 export async function receiveSignal(m:Signal){
   if(m.to!==db.session)return
   const job=db.jobs.find(j=>j.id===m.job)
-  if(!job||!canContact(job)||m.from!==(db.session===job.owner?job.assigned:job.owner))return
+  if(!job?.testPaid||!canContact(job)||m.from!==(db.session===job.owner?job.assigned:job.owner))return
   if(m.type==='ring'){
     if(!line)openLine(job,m)
     return
@@ -131,7 +138,7 @@ export async function receiveSignal(m:Signal){
     }
   }catch{if(line===c)endCall('Audio connection failed. Try calling again.')}
 }
-if(localLine)localLine.onmessage=e=>{if(!paired)void receiveSignal(e.data)}
+if(localLine)localLine.onmessage=e=>{if(!paired&&!sharedWork)void receiveSignal(e.data)}
 callBox.addEventListener('cancel',e=>{e.preventDefault();endCall()})
 callBox.addEventListener('click',e=>{
   const btn=(e.target as Element).closest<HTMLElement>('[data-phone]')

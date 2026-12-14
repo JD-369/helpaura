@@ -9,14 +9,25 @@ export type Job = Journey & {
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
   customer?:string, providerId?:string, schedule?:Schedule, displayTime?:string,
   expiresAt?:number, departed?:number, started?:boolean, cancelled?:Cancellation,
-  photo?:string, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
+  photo?:string, extraPhotos?:string[], testPaid?:boolean, voice?:string, messages?:{sender:string,text:string,voice?:string}[]
 }
 export type Account = {
   registered?:boolean,trades?:string[],days?:string[],from?:string,to?:string,rate?:number,rateUnit?:RateUnit,sharePortrait?:boolean,idType?:string,
   about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
   temporarySession?:boolean, verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
-  city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
+  addresses?:{city:string,address:string}[], city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
+}
+export function savedPlaces(u:Account){
+  const places=u.addresses||[]
+  return u.address&&!places.some(p=>p.city===u.city&&p.address===u.address)?
+    [...places,{address:u.address,city:u.city}]:places
+}
+export function choosePlace(u:Account,city:string,address:string){
+  const places=savedPlaces(u)
+  u.addresses=address?[{city,address},...places.filter(p=>p.city!==city||p.address!==address)]:places
+  u.city=city
+  u.address=address
 }
 type Database = { users:Account[], session:string, jobs:Job[] }
 export const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')

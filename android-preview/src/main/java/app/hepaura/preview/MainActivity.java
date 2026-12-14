@@ -199,9 +199,16 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
         if (code != PICK_IMAGE || photoCallback == null) return;
-        Uri image = result == RESULT_OK && data != null ? data.getData() : null;
-        photoCallback.onReceiveValue(image != null && "content".equals(image.getScheme()) ?
-            new Uri[]{image} : null);
+        java.util.ArrayList<Uri> images = new java.util.ArrayList<>();
+        if (result == RESULT_OK && data != null) {
+            android.content.ClipData clip = data.getClipData();
+            int count = clip == null ? 1 : clip.getItemCount();
+            for (int i = 0; i < count; i++) {
+                Uri uri = clip == null ? data.getData() : clip.getItemAt(i).getUri();
+                if (uri != null && "content".equals(uri.getScheme()) && !images.contains(uri)) images.add(uri);
+            }
+        }
+        photoCallback.onReceiveValue(images.isEmpty() ? null : images.toArray(new Uri[0]));
         photoCallback = null;
     }
 
@@ -274,6 +281,7 @@ public final class MainActivity extends Activity {
                 for (String type : params.getAcceptTypes()) {
                     if ("application/pdf".equals(type)) proof = true;
                 }
+                pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, !proof && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
                 pick.setType(proof ? "*/*" : "image/*");
                 if (proof) pick.putExtra(Intent.EXTRA_MIME_TYPES,
                         new String[]{"image/jpeg", "image/png", "application/pdf"});

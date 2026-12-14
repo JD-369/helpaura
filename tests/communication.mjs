@@ -26,7 +26,14 @@ export async function communication(c,p){
     await side.locator('#thread button[type=submit]').click()
     await side.locator('#thread .error').filter({hasText:'Phone numbers'}).waitFor()
   }
-  await act(p,'close');await act(c,'close')
+  await act(c,'close')
+  for(const side of [c,p])assert.equal(await job(side).getByText('Call in app').count(),0)
+  await job(c).getByText('Test payment').click()
+  await c.getByText(/No money will be charged/).waitFor()
+  await submit('test-payment')
+  await p.locator('#sheet').getByText('Call in app').waitFor()
+  await act(p,'close')
+  await job(p).getByText('Call in app').waitFor()
   await job(c).getByText('Call in app').click()
   await p.locator('[data-phone=answer]').click()
   for(const page of [c,p]){

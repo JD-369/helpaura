@@ -1,12 +1,13 @@
 import { workSession, refreshBearer } from './otp.ts'
+import { receiveSignal, type Signal } from './calls.ts'
 import { asUnit } from './pricing.ts'
 import { providers, categories } from './data.ts'
 import { db, sharedWork, useSharedWork, current, startPair, type Role, type Job } from './model.ts'
 
-type CloudConfig={origin:string,key:string,code?:string,bearer?:string,role:Role,sentPortrait?:string}
+type CloudConfig={signalSeq?:number,origin:string,key:string,code?:string,bearer?:string,role:Role,sentPortrait?:string}
 let serverOffset=0
 export function workNow(){return Date.now()+(connection?serverOffset:0)}
-type Snapshot={verifyError?:string,serverNow?:number,media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],rate?:number,unit?:string,portrait?:string,hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
+type Snapshot={signals?:{seq:number,job:string,signal:Signal}[],verifyError?:string,serverNow?:number,media?:string,workers?:{id:string,name:string,trade:string,available:boolean,trades?:string[],rate?:number,unit?:string,portrait?:string,hourly?:number,about?:string,city?:string,hours?:string}[],revision:number,jobs:Job[]|null,online:boolean,present:boolean}
 const examples=providers.slice()
 let syncNotice='',availableNow=false
 export const workerPresent=()=>sharedWork?availableNow:!!db.users.find(a=>a.role==='provider')?.online
@@ -133,10 +134,20 @@ export function cloudAction(action:string,payload:object={}){
       trades:u.trades,city:u.city,about:u.about,rate:u.rate,unit:asUnit(u.rateUnit),
       ...(sendPortrait?{portrait}:{}),hours:u.days?.join(', ')+' · '+u.from+'–'+u.to
     }:{})}:undefined
-    const snapshot=await cloudRequest(config,action,{...payload,...profile},revision)
+    const afterSignal=config.bearer&&action==='sync'?config.signalSeq:undefined
+    const snapshot=await cloudRequest(config,action,{...payload,...profile,afterSignal},revision)
     if(config!==connection)throw Error('Test disconnected.')
     if(sendPortrait)config.sentPortrait=portrait
-    return applySnapshot(snapshot)
+    if(action==='signal')return false
+    const changed=applySnapshot(snapshot)
+    for(const item of snapshot.signals||[]){
+      if(config!==connection)break
+      config.signalSeq=item.seq
+      const j=db.jobs.find(job=>job.id===item.job)
+      if(j?.testPaid&&j.assigned)await receiveSignal({...item.signal,job:j.id,to:db.session,
+        from:j.owner===db.session?j.assigned:j.owner})
+    }
+    return changed
   })
   cloudQueue=op.then(()=>{},()=>{})
   return op

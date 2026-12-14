@@ -59,7 +59,7 @@ try{
   await job(p).getByText('Accept booking').click()
   await c.locator('#job-popup').filter({hasText:'Garden shed'}).getByText('Chat & voice').waitFor()
   await act(c,'close-job');await act(c,'tab:home');await act(c,'provider:p1')
-  await c.getByText('Call in app').waitFor()
+  await c.getByText('Test payment').waitFor()
   await act(c,'back');await act(c,'tab:bookings')
   await communication(c,p)
   await act(p,'nearby');await act(c,'tab:emergency')

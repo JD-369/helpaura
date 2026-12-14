@@ -40,6 +40,19 @@ create index if not exists pilot_media_job on helpaura_private.pilot_media(job);
 alter table helpaura_private.pilot_media enable row level security;
 revoke all on helpaura_private.pilot_media from public,anon,authenticated;
 
+-- Short-lived call setup messages only. Audio travels between WebRTC peers.
+create table if not exists helpaura_private.pilot_signals (
+  seq bigint generated always as identity primary key,
+  job text not null references helpaura_private.pilot_jobs(id) on delete cascade,
+  sender text not null check(sender in ('customer','provider')),
+  payload jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists pilot_signals_created on helpaura_private.pilot_signals(created_at);
+create index if not exists pilot_signals_job on helpaura_private.pilot_signals(job);
+alter table helpaura_private.pilot_signals enable row level security;
+revoke all on helpaura_private.pilot_signals from public,anon,authenticated;
+
 create or replace function helpaura_private.run_work(p_role text, p_action text, p_payload jsonb, p_revision bigint)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -65,6 +78,8 @@ declare
   attempts integer;
   verify_error text;
   items jsonb;
+  signals jsonb := '[]';
+  extra_ids jsonb := '[]';
   files jsonb := '{}';
   kind text;
   attachment text;
@@ -80,7 +95,7 @@ begin
     where a.id=actor and a.email_confirmed_at is not null and m.enabled
   ) then raise exception 'Pilot access required' using errcode='42501'; end if;
   if p_role is null or p_role not in ('customer','provider') or p_action is null
-    or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length((p_payload-'photo'-'voice'-'portrait')::text)>12000
+    or p_payload is null or jsonb_typeof(p_payload)<>'object' or octet_length((p_payload-'photo'-'voice'-'portrait'-'extraPhotos')::text)>12000
     or (p_payload ? 'portrait' and (not worker or p_action<>'sync' or jsonb_typeof(p_payload->'portrait')<>'string'
       or octet_length(p_payload->>'portrait')>180000))
     then raise exception 'Invalid request'; end if;
@@ -109,6 +124,21 @@ begin
       files:=files||jsonb_build_object(kind,gen_random_uuid());
     end if;
   end loop;
+  if p_payload ? 'extraPhotos' then
+    if worker or p_action<>'post' or not (files ? 'photo')
+      or jsonb_typeof(p_payload->'extraPhotos')<>'array'
+      or jsonb_array_length(p_payload->'extraPhotos') not between 1 and 5
+      then raise exception 'Invalid photo count'; end if;
+    for attachment in select jsonb_array_elements_text(p_payload->'extraPhotos') loop
+      if attachment is null or octet_length(attachment)>2400000
+        or left(attachment,27)<>'data:image/jpeg;base64,/9j/'
+        or length(attachment)-length(replace(attachment,',',''))<>1
+        or length(decode(split_part(attachment,',',2),'base64'))<4
+        then raise exception 'Invalid photo'; end if;
+      extra_ids:=extra_ids||jsonb_build_array(gen_random_uuid());
+    end loop;
+    files:=files||jsonb_build_object('extraPhotos',extra_ids);
+  end if;
   if worker then
     if coalesce(label_input,'')='' then label_input:='Service provider'; end if;
     if coalesce(trade_input,'') !~ '^[a-zA-Z0-9_-]{1,40}$' then trade_input:='plumber'; end if;
@@ -136,7 +166,15 @@ begin
         where uid=actor returning * into me;
     end if;
   end if;
-  if p_action='sync' then null;
+  if p_action='sync' then
+    delete from helpaura_private.pilot_signals where created_at<now()-interval '45 seconds';
+    select coalesce(jsonb_agg(jsonb_build_object('seq',g.seq,'job',g.job,'signal',g.payload) order by g.seq),'[]')
+      into signals from helpaura_private.pilot_signals g
+      join helpaura_private.pilot_jobs b on b.id=g.job
+      where g.seq>coalesce((p_payload->>'afterSignal')::bigint,0) and g.sender<>p_role
+        and b.body->>'testPaid'='true' and not (b.body ?| array['completed','cancelled'])
+        and ((worker and me.online and b.target=me.handle) or (not worker and b.customer=actor));
+
   elsif p_action='presence' and worker and jsonb_typeof(p_payload->'online')='boolean' then
     update helpaura_private.pilot_workers set online=(p_payload->>'online')::boolean,seen=now()
       where uid=actor returning * into me;
@@ -268,6 +306,18 @@ begin
       fee:=case when j ? 'departed' then round(total*0.75,2) else 0 end;
       j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',p_payload->>'reason','at',ts,
         'deduction',fee,'refund',total-fee));
+    elsif p_action='test_payment' and not worker and j ? 'assigned' and not (j ? 'testPaid') then
+      j:=j||jsonb_build_object('testPaid',true);
+    elsif p_action='signal' and j ? 'assigned' and j->>'testPaid'='true' and work.target is not null
+      and p_payload->'signal'->>'id' ~ '^[a-f0-9]{32}$'
+      and p_payload->'signal'->>'type' in ('ring','accept','sdp','ice','end') then
+      if (select count(*) from helpaura_private.pilot_signals where job=jid and sender=p_role
+          and created_at>now()-interval '45 seconds')>=96 then raise exception 'Call limit reached'; end if;
+      if p_payload->'signal'->>'type'='end' then
+        delete from helpaura_private.pilot_signals where job=jid and payload->>'id'=p_payload->'signal'->>'id';
+      end if;
+      insert into helpaura_private.pilot_signals(job,sender,payload) values(jid,p_role,p_payload->'signal');
+      return jsonb_build_object('revision',0,'jobs',null);
     elsif p_action='message' and j ? 'assigned' and (length(trim(p_payload->>'text')) between 1 and 600 or (files ? 'voice' and p_payload->>'text'=''))
       and coalesce(jsonb_array_length(j->'messages'),0)<100 then
       j:=j||jsonb_build_object('messages',coalesce(j->'messages','[]'::jsonb)||
@@ -277,7 +327,10 @@ begin
   end if;
 
   insert into helpaura_private.pilot_media(id,job,content)
-    select value::uuid,jid,p_payload->>key from jsonb_each_text(files);
+    select value::uuid,jid,p_payload->>key from jsonb_each_text(files-'extraPhotos');
+  insert into helpaura_private.pilot_media(id,job,content)
+    select x.value::uuid,jid,p_payload->'extraPhotos'->>(x.ord::int-1)
+      from jsonb_array_elements_text(extra_ids) with ordinality x(value,ord);
 
   -- Redact addresses until acceptance. A worker sees only their own quotes and alert receipts.
   select coalesce(jsonb_agg(
@@ -304,7 +357,7 @@ begin
   end if;
   -- A per-view fingerprint avoids sending unchanged jobs or disclosing other users' activity.
   rev:=('x'||substr(md5(items::text||coalesce(roster::text,'')),1,12))::bit(48)::bigint;
-  return jsonb_build_object('verifyError',verify_error,'serverNow',ts,'revision',rev,'jobs',case when p_revision is distinct from rev then items end,
+  return jsonb_build_object('signals',signals,'verifyError',verify_error,'serverNow',ts,'revision',rev,'jobs',case when p_revision is distinct from rev then items end,
     'workers',case when p_revision is distinct from rev then roster end,'online',connected,'present',connected);
 end $$;
 revoke all on function helpaura_private.run_work(text,text,jsonb,bigint) from public,anon,authenticated;

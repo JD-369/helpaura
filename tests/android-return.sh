@@ -28,7 +28,7 @@ timeout 75 adb wait-for-device || { tail -40 "$RUNNER_TEMP/device.log"; exit 1; 
 timeout 150 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
 adb shell input keyevent 82
 adb install -r android-preview/build/outputs/apk/debug/*.apk
-app=app.helpaura.preview.v121
+app=app.helpaura.preview.v122
 wait_for(){
   for i in {1..32}; do
     if adb logcat -d -s HelpAuraTest:I | grep -Fq "$1"; then echo "PASS $1"; return; fi

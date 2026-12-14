@@ -19,6 +19,15 @@ export function leavePair(){
   pipe=undefined
   old?.close()
 }
+// Leave headroom for the next photo, voice note and job packet on a slow link.
+export async function waitForMediaBuffer(){
+  const link=pipe,until=Date.now()+20000
+  while(link?.readyState==='open'&&link.bufferedAmount>4000000&&Date.now()<until){
+    await new Promise(resolve=>setTimeout(resolve,80))
+  }
+  if(!link||link!==pipe||link.readyState!=='open'||link.bufferedAmount>4000000)
+    throw Error('Photo transfer paused. Check the paired device and try again.')
+}
 export function sendPair(kind:string,id:string,data:unknown=null){
   if(!paired)return
   if(!pipe||pipe.readyState!=='open')return

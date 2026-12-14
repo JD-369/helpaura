@@ -1,6 +1,6 @@
-import { sendPair } from './pair.ts'
+import { sendPair, waitForMediaBuffer } from './pair.ts'
 import { sharedFile } from './cloud.ts'
-import { sharedWork, paired, uid, type Job } from './model.ts'
+import { sharedWork, solo, paired, uid, type Job } from './model.ts'
 import { icon, button } from './views.ts'
 
 const temporary=new Map<string,Blob>()
@@ -21,7 +21,7 @@ export function openMedia(){
   })
   return mediaDB
 }
-type Drafts={voice?:Blob,photo?:Blob}
+type Drafts={voice?:Blob,photo?:Blob,extraPhotos?:Blob[]}
 const drafts=new WeakMap<HTMLFormElement,Drafts>()
 export function draft(form:HTMLFormElement){
   if(!drafts.has(form))drafts.set(form,{})
@@ -36,50 +36,67 @@ export async function mediaTransaction(fn:(store:IDBObjectStore)=>void){
     fn(tx.objectStore('files'))
   })
 }
-export async function sharedDraft(form:HTMLFormElement){
-  const files:{voice?:string,photo?:string}={}
-  for(const kind of ['photo','voice'] as const){
-    const file=draft(form)[kind]
-    if(!file)continue
-    if(file.size>1799900)throw Error('Attachment too large. Try a smaller photo or shorter recording.')
-    files[kind]=await new Promise<string>((resolve,reject)=>{
-      const reader=new FileReader()
-      reader.onload=()=>resolve(String(reader.result))
-      reader.onerror=()=>reject(Error('Could not read the attachment.'))
-      reader.readAsDataURL(file)
-    })
+type Attachments={voice?:string,photo?:string,extraPhotos?:string[]}
+export const maxPhotos=6
+function photoList(media:Drafts){
+  return media.photo?[media.photo,...(media.extraPhotos||[])]:[]
+}
+function setPhotos(form:HTMLFormElement,photos:Blob[]){
+  const media=draft(form)
+  media.photo=photos[0]
+  media.extraPhotos=photos.slice(1)
+  previewDraft(form,'photo')
+}
+function appendPhoto(form:HTMLFormElement,blob:Blob){
+  const photos=photoList(draft(form))
+  if(photos.length<maxPhotos)setPhotos(form,[...photos,blob])
+}
+function encodeFile(file:Blob){
+  return new Promise<string>((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve(String(reader.result))
+    reader.onerror=()=>reject(Error('Could not read the attachment.'))
+    reader.readAsDataURL(file)
+  })
+}
+async function prepareFiles(form:HTMLFormElement,store:(file:Blob)=>Promise<string>){
+  const media=draft(form),files:Attachments={}
+  if(media.voice)files.voice=await store(media.voice)
+  if(media.photo)files.photo=await store(media.photo)
+  if(media.extraPhotos?.length){
+    files.extraPhotos=[]
+    for(const file of media.extraPhotos)files.extraPhotos.push(await store(file))
   }
   return files
 }
+export function sharedDraft(form:HTMLFormElement){
+  return prepareFiles(form,file=>{
+    if(file.size>1799900)throw Error('Attachment too large. Try a smaller photo or shorter recording.')
+    return encodeFile(file)
+  })
+}
 export async function persistDraft(form:HTMLFormElement){
-  const media=draft(form)
-  const ids:{voice?:string,photo?:string}={}
+  const pending=new Map<string,Blob>()
+  const ids=await prepareFiles(form,async file=>{
+    const id=uid()
+    pending.set(id,file)
+    return id
+  })
   if(paired){
-    for(const kind of ['photo','voice'] as const){
-      const blob=media[kind]
-      if(!blob)continue
-      if(temporary.size>=80||blob.size>3500000)throw Error('Media limit reached for this session.')
-      const data=await new Promise<string>((resolve,reject)=>{
-        const reader=new FileReader()
-        reader.onload=()=>resolve(String(reader.result))
-        reader.onerror=()=>reject(reader.error)
-        reader.readAsDataURL(blob)
-      })
-      const id=ids[kind]=uid()
+    if(temporary.size+pending.size>80||Array.from(pending.values()).some(b=>b.size>3500000))
+      throw Error('Media limit reached for this session.')
+    for(const [id,blob] of pending){
+      const data=await encodeFile(blob)
+      if(!solo)await waitForMediaBuffer()
       temporary.set(id,blob)
       sendPair('file',id,data)
     }
-    return ids
-  }
-  if(media.voice||media.photo)await mediaTransaction(store=>{
-    if(media.voice){ids.voice=uid();store.put(media.voice,ids.voice)}
-    if(media.photo){ids.photo=uid();store.put(media.photo,ids.photo)}
-  })
+  }else if(pending.size)await mediaTransaction(store=>pending.forEach((blob,id)=>store.put(blob,id)))
   return ids
 }
 export function deleteMedia(jobs:Job[]){
   if(sharedWork)return
-  const ids=jobs.flatMap(j=>[j.voice,j.photo,j.review?.photo,...(j.messages||[]).map(m=>m.voice)]).filter(Boolean)
+  const ids=jobs.flatMap(j=>[j.voice,j.photo,...(j.extraPhotos||[]),j.review?.photo,...(j.messages||[]).map(m=>m.voice)]).filter(Boolean)
   if(paired){ids.forEach(id=>temporary.delete(id!));return}
   if(ids.length)void mediaTransaction(store=>ids.forEach(id=>store.delete(id!))).catch(()=>{})
 }
@@ -124,6 +141,20 @@ export function previewDraft(form:HTMLFormElement,kind:'photo'|'voice'){
   area.innerHTML=''
   section.querySelector('.media-status')!.textContent=''
   const upload=section.querySelector<HTMLElement>('.photo-actions')
+  if(kind==='photo'&&section.querySelector('input[multiple]')){
+    const photos=photoList(draft(form))
+    if(upload)upload.hidden=photos.length>=maxPhotos
+    section.querySelector('.photo-count')!.textContent=photos.length+' / '+maxPhotos
+    photos.forEach((blob,i)=>{
+      const tile=document.createElement('div')
+      tile.className='photo-tile'
+      tile.innerHTML='<img alt="Photo '+(i+1)+'">'+button('drop-photo:'+i,icon('X',15),'drop-photo','Remove photo '+(i+1))
+      area.append(tile)
+      attach(tile.querySelector('img')!,blob)
+    })
+    refreshMedia()
+    return
+  }
   if(upload)upload.hidden=!!file
   if(file){
     area.innerHTML=(kind==='photo'?'<img alt="Issue preview" class="attached">':'<audio controls aria-label="Review recording"></audio>')+
@@ -132,6 +163,9 @@ export function previewDraft(form:HTMLFormElement,kind:'photo'|'voice'){
   }
   refreshMedia()
 }
+export function removePhoto(form:HTMLFormElement,index:number){
+  setPhotos(form,photoList(draft(form)).filter((_,i)=>i!==index))
+}
 export function discard(form:HTMLFormElement,kind:string){
   if(kind==='photo'||kind==='voice'){
     delete draft(form)[kind]
@@ -139,13 +173,23 @@ export function discard(form:HTMLFormElement,kind:string){
   }
 }
 export async function addPhoto(input:HTMLInputElement){
-  const file=input.files?.[0],form=input.form!
-  if(!file)return
+  const multiple=input.multiple
+  const selected=Array.from(input.files||[]),form=input.form!
+  if(!selected.length)return
   input.value=''
   const status=form.querySelector('.photo-input .media-status')!
-  status.textContent='Preparing image…'
+  const remaining=multiple?maxPhotos-photoList(draft(form)).length:1
+  if(selected.length>remaining){
+    status.textContent='Choose up to '+remaining+' more '+(remaining===1?'photo.':'photos.')
+    return
+  }
+  status.textContent='Preparing photos…'
   input.disabled=true
-  try{
+  const cameraBtn=form.querySelector<HTMLButtonElement>('.photo-actions [data-act=camera]')
+  if(cameraBtn)cameraBtn.disabled=true
+  let errors=0
+  for(const file of selected)try{
+    if(!form.isConnected)break
     if(!file.type.startsWith('image/')||file.size>20*1024*1024)throw Error()
     const img=new Image(),url=URL.createObjectURL(file)
     try{img.src=url;await img.decode()}finally{URL.revokeObjectURL(url)}
@@ -159,17 +203,16 @@ export async function addPhoto(input:HTMLInputElement){
       const photo=canvas.toDataURL('image/jpeg',0.8)
       form.querySelector<HTMLInputElement>('[name=portrait]')!.value=photo
       const avatar=form.querySelector<HTMLElement>('.avatar')!
-      const img=new Image()
-      img.alt='Profile photo';img.src=photo
-      avatar.replaceChildren(img)
+      const portrait=new Image()
+      portrait.alt='Profile photo';portrait.src=photo
+      avatar.replaceChildren(portrait)
       const share=form.querySelector<HTMLInputElement>('[name=sharePortrait]')
       if(share)share.checked=true
-      return
-    }
-    draft(form).photo=await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(),'image/jpeg',0.84))
-    previewDraft(form,'photo')
-  }catch{status.textContent='Choose a supported image up to 20 MB.'}
-  finally{input.disabled=false}
+    }else appendPhoto(form,await new Promise<Blob>((ok,no)=>canvas.toBlob(b=>b?ok(b):no(),'image/jpeg',0.84)))
+  }catch{errors++}
+  input.disabled=false
+  if(cameraBtn)cameraBtn.disabled=false
+  status.textContent=errors?'Some images could not be added. Choose supported images up to 20 MB each.':''
 }
 let recording:{form:HTMLFormElement,stop:()=>void}|undefined
 export function stopRecording(){recording?.stop()}
@@ -347,8 +390,7 @@ export function usePhoto(){
     }catch{section.querySelector('.media-status')!.textContent='Could not attach this photo. Choose a file instead.'}
     return
   }
-  draft(form).photo=blob
-  previewDraft(form,'photo')
+  appendPhoto(form,blob)
 }
 window.addEventListener('pagehide',closeCamera)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)closeCamera()})

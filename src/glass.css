@@ -18,7 +18,7 @@
 #app header{background:var(--toolbar);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 #app h1,#sheet h2{font-weight:700;letter-spacing:-.035em}
 #app header h1{color:var(--action);font-size:22px}
-#app :is(.card,.photo-input,.voice-input,.test-options,.registration section,.search,.round:not(.yellow),.extra-tile),
+#app :is(.card,.photo-input,.voice-input,.test-options,.registration section,.round:not(.yellow),.extra-tile),
 #sheet :is(.photo-input,.voice-input,.round:not(.yellow)),#edit section{
   background:var(--solid);border:1px solid var(--line);box-shadow:var(--lift)
 }
@@ -251,3 +251,25 @@
 @media(prefers-reduced-motion:reduce){
   button,button:active{transition:none;transform:none}
 }
+
+/* A single focus ring belongs to the shared glass surface. */
+#phone .search{
+  background:linear-gradient(115deg,#ffffff75,#d6e8ff38),#ffffff85;
+  -webkit-backdrop-filter:blur(20px) saturate(155%);backdrop-filter:blur(20px) saturate(155%);
+  border:0;border-radius:22px;box-shadow:inset 0 1px 1px #ffffffb3,0 3px 12px #1e3a8a12;
+  height:42px;padding-inline:14px
+}
+[data-theme=dark] #phone .search{background:linear-gradient(110deg,#3b588c75,#23467357),#172741aa;box-shadow:inset 0 1px #ffffff20,0 2px 9px #0002}
+#phone .search input,#phone .search input:focus-visible{outline:none;border:0;box-shadow:none;background:none;height:40px;min-height:0;color:var(--ink)}
+#phone .search:focus-within{outline:2px solid var(--blue);outline-offset:1px}
+@media(prefers-reduced-transparency:reduce){#phone .search,[data-theme=dark] #phone .search{background:var(--solid);backdrop-filter:none;-webkit-backdrop-filter:none}}
+.location-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.saved-places:not(:empty){margin-bottom:20px}
+.place{padding:10px 0;border-bottom:1px solid var(--line)}
+.place .line{flex:1;gap:10px;min-height:44px;overflow-wrap:anywhere}
+.place .line span{flex:1;min-width:0}
+.place [aria-pressed=true]{color:var(--action)}
+.photo-input .preview:not(:empty):has(.photo-tile){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:10px;gap:6px}
+.photo-tile{position:relative;width:100%;aspect-ratio:1}
+.photo-tile img{width:100%;height:100%;object-fit:cover;border-radius:10px}
+.drop-photo{display:grid;place-items:center;position:absolute;right:3px;top:3px;background:#0f172ace;color:white;border-radius:50%;height:32px;width:32px}
