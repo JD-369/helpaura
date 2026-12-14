@@ -179,7 +179,8 @@ begin
       if p_payload ? 'providerId' then
         select w.handle into recipient from helpaura_private.pilot_workers w
           join auth.users a on a.id=w.uid join helpaura_private.pilot_members m on m.email=lower(a.email)
-          where w.handle=(p_payload->>'providerId')::uuid and w.uid<>actor and w.online and w.seen>now()-interval '25 seconds'
+          -- A booking waits for acceptance. Presence only controls worker actions.
+          where w.handle=(p_payload->>'providerId')::uuid and w.uid<>actor
             and m.enabled and a.email_confirmed_at is not null and (w.trade=j->>'category' or w.profile->'trades' ? (j->>'category'))
             -- The legacy 350 default is ambiguous until the provider syncs their actual rate.
             and case when w.profile ? 'rate' then price=(w.profile->>'rate')::numeric and billing=w.profile->>'unit'

@@ -5,11 +5,11 @@ type BookingDrag={
   lastX:number, lastTime:number, velocity:number, horizontal:boolean
 }
 
-// Share the same interruptible, finger-tracked slide between bookings and emergencies.
-export function mountPager(root:HTMLElement,positions:number[]=[],onEmergency?:(show:boolean)=>boolean){
+// Share the same interruptible, finger-tracked slide between bookings and both request forms.
+export function mountPager(root:HTMLElement,positions:number[]=[],onRequest?:(show:boolean)=>boolean){
   const pager=root.querySelector<HTMLElement>('.booking-pager')
   if(!pager)return
-  const emergency=pager.classList.contains('request-pager')
+  const requests=pager.classList.contains('request-pager')
   const track=pager.querySelector<HTMLElement>('.booking-track')!
   const tabs=Array.from(pager.querySelectorAll<HTMLButtonElement>('[role=tab]'))
   const panels=Array.from(pager.querySelectorAll<HTMLElement>('[role=tabpanel]'))
@@ -19,10 +19,10 @@ export function mountPager(root:HTMLElement,positions:number[]=[],onEmergency?:(
   function move(page:number){
     pager!.style.setProperty('--page',String(clamp(page)))
   }
-  function selectedPage(){return emergency?ui.requests:ui.past}
+  function selectedPage(){return requests?ui.requests:ui.past}
   function select(past:boolean){
-    if(emergency){
-      if(past!==ui.requests&&onEmergency&&!onEmergency(past))past=ui.requests
+    if(requests){
+      if(past!==ui.requests&&onRequest&&!onRequest(past))past=ui.requests
       ui.requests=past
     }else ui.past=past
     pager!.classList.remove('dragging')
@@ -30,7 +30,7 @@ export function mountPager(root:HTMLElement,positions:number[]=[],onEmergency?:(
     tabs.forEach((tab,i)=>{
       const active=Boolean(i)===past
       tab.setAttribute('aria-selected',String(active))
-      if(emergency){
+      if(requests){
         tab.classList.toggle('chosen',active)
         tab.setAttribute('aria-pressed',String(active))
       }

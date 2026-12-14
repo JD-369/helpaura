@@ -1,139 +1,181 @@
-/* The coloured light stays fixed behind the scrolling panels. */
+/* HelpAura surfaces. Keep the colour in the actions and the glass in the chrome. */
 :root{
-  --sky:#f0f4fb;
-  --wash:radial-gradient(ellipse 95% 48% at 3% -3%,#aedffd,transparent 90%),
-    radial-gradient(ellipse 80% 46% at 110% 27%,#ffda9f,transparent 88%),
-    radial-gradient(ellipse 95% 50% at -12% 87%,#c3ecea,transparent 88%),
-    radial-gradient(ellipse 76% 42% at 99% 103%,#c6d6ff,transparent 87%);
-  --film:linear-gradient(135deg,#ffffffdf,#ffffff87 61%,#ffffffae);
-  --rim:#ffffffeb;
-  --shine:inset 0 1px 0 #fffd,inset 0 -1px 1px #5375a618;
-  --lift:0 7px 19px -8px #233c6b29,0 2px 5px #233c6b08;
-  --floating:0 9px 27px -8px #132f6440,0 2px 4px #1726440a;
-  --well:#ffffffa8;
-  --toolbar:#edf5ff96;
-  --solid:#f6f9ff;
-  --sheet:#eef5fdfa;
-  --lens:linear-gradient(145deg,#344f73,#14243e 67%,#233b60);
-  --spring:cubic-bezier(.19,.84,.26,1.18);
+  --blue:#2563eb;--ice:#eff6ff;--slate:#0f172a;--green:#10b981;
+  --sky:var(--light);--solid:white;--ink:var(--slate);--action:var(--navy);
+  --tint:var(--ice);--line:#dce5f0;--muted:#52637b;--success:#047454;
+  --film:#ffffffde;--rim:#d7e3f1;--well:#f8fafc;--sheet:#f8fafcf7;--toolbar:#f8fafce8;
+  --shine:inset 0 1px 0 #ffffff9c;--lift:0 3px 10px #1e3a8a09;
+  --floating:0 5px 20px #1e3a8a1a;--lens:var(--navy);
+  --spring:cubic-bezier(.19,.84,.26,1.18)
 }
 :root[data-theme=dark]{
-  --sky:#0b1323;
-  --wash:radial-gradient(ellipse 100% 56% at -10% -5%,#23547b,transparent 89%),
-    radial-gradient(ellipse 75% 45% at 107% 33%,#604033,transparent 87%),
-    radial-gradient(ellipse 87% 58% at -17% 91%,#134a51,transparent 86%),
-    radial-gradient(ellipse 73% 48% at 96% 101%,#31396b,transparent 85%);
-  --film:linear-gradient(132deg,#354965ad,#1723389c 60%,#253552ac);
-  --rim:#d5eaff30;
-  --shine:inset 0 1px 0 #eeffff26,inset 0 -1px 1px #0d163c44;
-  --lift:0 8px 20px -8px #02071450;
-  --floating:0 9px 27px -6px #01050f85;
-  --well:#142039a6;
-  --toolbar:#101c31ad;
-  --solid:#1c2a41;
-  --sheet:#101d32fa;
-  --lens:linear-gradient(145deg,#526786,#344762 67%,#3f5475);
+  --solid:#18263d;--line:#344763;--sky:var(--slate);--action:#a7c9ff;--ink:#f8fafc;
+  --tint:#203656;--success:#60e5bb;--film:#172741eb;--rim:#344763;
+  --well:#101e34;--sheet:#101c32fa;--toolbar:#0f172ae8;--lens:var(--blue);
+  --shine:inset 0 1px 0 #ffffff0f;--lift:0 3px 10px #0002;--floating:0 6px 24px #0003
 }
-#app{background:var(--wash),var(--sky)}
-/* A curved reflection under the cards lets their edges catch the light. */
-#app:before{content:"";position:absolute;inset:0;pointer-events:none;
-  background:radial-gradient(ellipse 105% 67% at 106% -8%,transparent 75%,#ffffff36 86%,#ffffff78 87%,transparent 87.4%),
-    radial-gradient(ellipse 109% 53% at -21% 101%,transparent 73%,#ffffff4d 84%,#ffffff80 85%,transparent 85.5%)}
-[data-theme=dark] #app:before{opacity:.15}
-#app main{position:relative}
-#app .rail{padding-block:6px 16px;margin-block:6px -16px}
-#phone #call,#phone #toast:not(:empty){
-  background:linear-gradient(130deg,#2d4665f7,#101c32f7);
-  box-shadow:var(--shine),var(--floating)
+#app{background:var(--sky);color:var(--ink)}
+#app header{background:var(--toolbar);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
+#app h1,#sheet h2{font-weight:700;letter-spacing:-.035em}
+#app header h1{color:var(--action);font-size:22px}
+#app :is(.card,.photo-input,.voice-input,.test-options,.registration section,.search,.round:not(.yellow),.extra-tile),
+#sheet :is(.photo-input,.voice-input,.round:not(.yellow)),#edit section{
+  background:var(--solid);border:1px solid var(--line);box-shadow:var(--lift)
 }
-#sheet .messages span:not(.mine),#sheet .round:not(.red,.yellow){
-  background:var(--film);box-shadow:var(--shine),var(--lift)
+#phone :is(.card,.photo-input,.voice-input,.test-options,.registration section,.availability,.dark,.promo,.quote,.policy){border-radius:17px}
+#phone :is(.primary,.role):not(.outline,.red),#phone .booking-selection,
+#app .segments:not(.request-pager .segments,.booking-tabs) .chosen{
+  background:var(--lens);color:white;box-shadow:var(--shine)
 }
-#sheet .messages .mine{background:var(--lens);box-shadow:var(--shine)}
-#app .empty{background:var(--well)}
-#app :is(.card,.location,.search,.categories button:not(.chosen) span,.photo-input,.voice-input,
-  .extra-tile,.test-options,.registration section,.round:not(.yellow,.red)),#edit section{
-  background:var(--film);
-  border-color:var(--rim);
-  box-shadow:var(--shine),var(--lift);
+#app .intro .role:not(.yellow){background:#ffffff14}
+#app .intro .role.yellow,#app .intro .primary.yellow{background:var(--gold);color:var(--slate)}
+#phone .primary,#phone .role{border-radius:14px}
+#phone .primary:not(.outline,.red):active{background:var(--blue)}
+#phone .primary.outline{background:var(--solid);border:1px solid var(--line);color:var(--action)}
+#phone .journey-actions .outline{color:var(--red)}
+#app .segments{background:var(--tint);border-radius:14px;box-shadow:inset 0 0 0 1px var(--rim)}
+#app .request-pager .post-tabs button.chosen{background:transparent;color:white}
+#app .emergency .warning{background:#fff3d9;color:#754409}
+[data-theme=dark] #app .emergency .warning{background:#402e18;color:#ffdb95}
+#app .emergency .warning p{color:inherit}
+#app .emergency .primary.red{color:#0f172a;background:var(--gold)}
+#app .request-pager .post-tabs:before{background:var(--lens);border-radius:11px}
+#phone .segments button{border-radius:11px}
+#phone .segments button:not(.chosen){color:var(--action)}
+#phone :is(.badge.yellow,.pin,.extra-choice,.round.yellow,.work-pay .row:first-child button){color:var(--slate)}
+#phone :is(.mediaBtn,.extra-choice,.geo .link,.chips span,.badge:not(.red,.yellow,.grey)){
+  background:var(--tint);color:var(--action);border-radius:12px
 }
-#app .card.urgent{border-color:#f07682aa}
-#app :is(.availability,.warning,.receipt,.policy,.offer,.work-slide,.extra-choice,.mediaBtn),
-#sheet :is(.mediaBtn,.warning),#urgent-popup{box-shadow:var(--shine),var(--lift)}
-#app :is(.availability,.warning,.receipt,.policy,.work-slide,.mediaBtn),#sheet .mediaBtn{
-  background-image:linear-gradient(155deg,#ffffff18,transparent 70%,#ffffff0c)
-}
-#app :is(.dark,.connected-bar,.arrival-code,.work-duration),#sheet .arrival-code{
-  background:radial-gradient(ellipse at 109% -15%,#4585a376,transparent 62%),linear-gradient(128deg,#233757f7,#101b32f7 74%,#283753f7);
-  box-shadow:inset 0 1px 1px #ffffff42,var(--lift)
-}
-#app .connected-bar small{color:#dce7f8}
-#app :is(.dark,.arrival-code,.work-duration){border:1px solid #cde5ff36}
-#app .hero strong{background:#0c162bb8;border:1px solid #ffffff42;box-shadow:inset 0 1px #fff2}
-#app .intro section{background:radial-gradient(ellipse at 100% 110%,#30578399,transparent 77%)}
-#app .intro .role:not(.yellow){background:linear-gradient(120deg,#ffffff24,#ffffff08)}
-#app :is(.primary,.role),#sheet .primary,.urgent-open .primary{
-  box-shadow:inset 0 1px 1px #ffffff52,inset 0 -1px 1px #0002,var(--lift);
-  background-image:linear-gradient(166deg,#ffffff1f,transparent 62%,#ffffff12)
-}
-[data-theme=dark] #app .test-options .cloud-btn{background-color:#174638;color:#b3f1d8}
-[data-theme=dark] #app .test-options .mediaBtn:last-of-type{background-color:#482631;color:#ffb3bf}
-#app .primary.outline,#sheet .primary.outline{background:var(--well);border-color:var(--line);box-shadow:var(--shine)}
-#app :is(.primary,.role).yellow,#sheet .primary.yellow{
-  background:linear-gradient(157deg,#ffda78,#ffb636 60%,#ffa51b);
-  box-shadow:inset 0 1px 1px #ffedad,0 6px 16px -6px #c8750061
-}
-#app .primary.red,#sheet .primary.red,.urgent-open .primary,.request-pager .post-tabs:before{
-  background:linear-gradient(148deg,#d82e41,#b4162c 80%,#c52537)
-}
+#phone .mediaBtn{min-height:42px}
+#phone :is(.profileHero,.work-pay,.income,.arrival-code,.work-duration,.connected-bar,#call),#phone #toast:not(:empty){background:var(--navy);color:white}
+#app .connected-bar small,#app .dark small,#app .dark p{color:#e2ebff}
+#app .dark .badge.grey{background:var(--ice);color:var(--slate)}
+#app .work-pay,.profileHero,#app .income{box-shadow:var(--lift)}
+#app .availability[aria-checked=true]{border-color:#10b98170;color:var(--success)}
+#phone [aria-checked=true] .slider,.availability[aria-checked=true] strong:before{background:var(--green)}
+#phone .avatar{border-radius:50%}
+#phone .tone1{background:var(--tint);color:var(--action)}
+#phone .tone2{background:#dcf7ed;color:#075943}
+#phone [aria-label=Verified] svg{color:var(--green)}
+#phone .profileHero [aria-label=Verified] svg{color:#6ef3cb}
 #phone :is(input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea):not(.search input){
-  background:var(--well);border-color:var(--line);box-shadow:inset 0 1px 3px #0a1e4510
+  background:var(--solid);border-color:var(--line);border-radius:12px;color:var(--ink)
 }
-#phone select option{background:var(--solid)}
-#phone :is(.id-field,.camera-consent,.bid){background:var(--well)}
-#app .segments{background:var(--toolbar);box-shadow:inset 0 1px 3px #3246701c,0 1px 1px var(--rim)}
-#app .booking-selection,#app .segments:not(.request-pager .segments,.booking-tabs) .chosen{
-  background:var(--lens);color:white
-}
-.request-pager .post-tabs:before{box-shadow:inset 0 1px #ffffff64,0 2px 5px #91152d30}
-#app header,#app footer{background:var(--solid)}
-#sheet{background:var(--sheet);box-shadow:inset 0 1px 1px var(--rim),0 -12px 50px #061c411c}
-#sheet::backdrop{background:#08142759}
+#phone :is(input,textarea,select):focus-visible,#app .search:focus-within{outline:2px solid var(--blue)}
+#sheet{background:var(--sheet);box-shadow:var(--shine),var(--floating);border-radius:24px 24px 0 0}
+#sheet::backdrop{background:#0f172a66}
 #sheet .sheet-head{background:var(--sheet);margin-inline:calc(-1 * var(--pad));padding-inline:var(--pad)}
-#sheet.worker-preview .sheet-head{background:transparent}
-#edit section{padding:14px;border:1px solid var(--rim);border-radius:22px}
-#edit section>h3{letter-spacing:-.015em}
+#sheet.worker-preview .sheet-head{background:none}
+#edit section{padding:14px;border-radius:16px}
 #edit .proof .line span,#edit .proof-remove span{min-width:0;overflow-wrap:anywhere}
-#app .profile-link{padding:18px 16px;border-radius:28px;gap:13px;
-  background:radial-gradient(ellipse 61% 154% at 94% -25%,#ffc36350,transparent 71%),
-    radial-gradient(ellipse 73% 201% at 4% 112%,#79c8ff52,transparent 70%),var(--film)}
-.profile-link .avatar{width:58px;height:58px;border-radius:50%;overflow:hidden;
-  box-shadow:0 0 0 2px var(--rim),0 4px 14px #14346026}
+#app .profile-link{padding:17px;gap:13px}
+.profile-link .avatar{width:56px;height:56px;overflow:hidden}
 .profile-link .profile-name{flex:1;min-width:0;text-align:left}
 .profile-name small{margin-top:2px;font-size:13px}
-.profile-link .badge{flex:none;gap:6px;padding:9px 12px;box-shadow:var(--shine),var(--lift)}
+.profile-link .badge{flex:none;gap:6px;padding:9px 12px}
+#app .menu button svg{color:var(--action)}
 #app .menu button>svg:last-child{color:var(--muted)}
+#app .empty{background:var(--solid);border:1px solid var(--line);border-radius:16px}
+
+/* The home screen puts the service picker next to search. */
+.masthead{gap:8px}
+.wordmark{color:var(--action);font-size:22px;letter-spacing:-1.1px;font-weight:800}
+.wordmark span{color:var(--blue)}
+[data-theme=dark] .wordmark span{color:white}
+.wordmark:after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--gold);margin-left:2px}
+#app .location{background:none;border:none;padding:6px 0;gap:4px;margin-left:auto;color:var(--action);max-width:49%;font-size:13px}
+#app .location strong{gap:3px}
+#app .location .pin{background:none;color:var(--action);width:18px}
+#app .masthead .round{width:39px;height:39px;color:var(--action)}
+.discovery>.search{order:1;border-radius:14px;padding-inline:14px;gap:8px}
+.discovery>.promo{order:3}
+.discovery>#results{order:4}
+.discovery>section:last-child{order:2}
+#app .discovery{gap:18px}
+#app .discovery h2{font-size:18px;font-weight:700}
+#app .offer{height:136px}
+#app .offer>div:first-child{padding-left:17px;width:65%}
+#app .categories{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:11px 0 0}
+#app .categories button{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:10px 7px;
+  background:var(--solid);border-radius:12px;border:1px solid var(--line);min-height:48px;
+  color:var(--ink);font-size:clamp(11px,3vw,13px);letter-spacing:-.015em;font-weight:600}
+#app .categories button span{height:24px;width:23px;color:var(--action);background:none;border:none}
+#app .categories button.chosen{background:var(--lens);border-color:transparent;color:white}
+#app .categories button.chosen span{color:white}
+#app .rail{display:grid;grid-template-columns:minmax(0,1fr);overflow:visible;margin:12px 0 0;padding:0;gap:10px}
+#app .rail:after{display:none}
+#app .provider{gap:10px;padding:15px;width:100%}
+.provider-head .avatar{height:45px;width:45px}
+.provider-name{flex:1;min-width:0}
+.provider-name small{font-size:13px}
+.provider-name strong{gap:5px}
+.availability-label{color:var(--muted);display:inline-flex;align-items:center;gap:5px;font-size:12px}
+.availability-label:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--gold)}
+.ready{color:var(--success)}
+.ready:before{background:var(--green)}
+.provider .border{padding-top:9px;color:var(--action)}
+@media(max-width:365px){
+  #app .categories{gap:5px}
+  #app .categories button{padding:7px 2px;gap:4px;flex-direction:column;justify-content:center}
+  #app .masthead .location{font-size:12px}
+  .wordmark{font-size:19px}
+  .availability-label{font-size:11px}
+}
+
+/* The summary is the only interactive element until the job opens. */
+#app .job{padding:0;flex:none}
+#app .job.urgent{border-color:var(--gold)}
+.job-summary{display:flex;flex-direction:column;gap:5px;position:relative;width:100%;padding:14px 16px;text-align:left;border-radius:inherit}
+.job-summary>*{max-width:100%;overflow-wrap:anywhere}
+.job-summary .job-type{font-size:12px;color:var(--action);font-weight:650}
+.job-summary strong{display:block;padding-right:22px;font-weight:650;font-size:17px;line-height:1.28;letter-spacing:-.02em;margin-bottom:4px}
+.job-summary .line{min-width:0;color:var(--muted);gap:7px;font-size:13px}
+.job-summary .line svg{color:var(--action)}
+.job-ref{font:11px/1.4 ui-monospace,monospace;color:var(--muted);margin-top:4px;user-select:text}
+.job-summary .expand-icon{position:absolute;right:14px;top:17px;color:var(--action)}
+.job-summary[aria-expanded=true] .expand-icon{transform:rotate(180deg)}
+.job-summary[aria-expanded=true]{background:var(--tint);border-radius:16px 16px 0 0}
+.job-content{padding:13px 16px 16px}
+.job-body{overflow-wrap:anywhere}
+#app .job.locked .job-summary{opacity:1}
+#app .job.locked .expand-icon{display:none}
+#app .request-pager .booking-page{padding-top:3px}
+#app .request-pager .sent{color:var(--success);background:var(--solid);border:1px solid var(--line)}
+#phone .camera-view{background:var(--slate);color:white;margin-top:10px;padding:10px;border-radius:16px}
+.camera-top{padding-left:4px;margin-bottom:6px;font-size:14px}
+.camera-close{display:grid;place-items:center;background:#ffffff21;border-radius:50%;width:38px;height:38px}
+.viewfinder{position:relative;overflow:hidden;border-radius:10px;background:#020617}
+#phone .viewfinder :is(video,img){display:block;width:100%;object-fit:contain;height:clamp(155px,34dvh,355px);max-height:none;border-radius:0;margin:0}
+.camera-live{display:grid;align-items:center;grid-template-columns:1fr auto 1fr;gap:8px;margin-top:10px}
+.camera-live small{color:#cbd5e1;font-size:11px}
+.shutter{background:white;border:3px solid var(--slate);box-shadow:0 0 0 2px white;width:52px;height:52px;margin:3px;border-radius:50%}
+.shutter:active{background:var(--gold)}
+.camera-flip{display:grid;justify-items:center;gap:3px;min-height:44px;font-size:12px}
+.camera-review{display:flex;justify-content:space-between;align-items:center;padding-top:10px;gap:6px}
+#phone .camera-review .primary{background:var(--blue);font-size:13px;padding:9px 12px}
+.camera-review .link{padding:8px 5px}
+@media(prefers-reduced-motion:no-preference){.expand-icon{transition:transform .24s var(--spring)}}
 
 /* The dock stays in the flex layout so it never covers the last action. */
 #app nav{
   --gap:5px;
   position:relative;isolation:isolate;
   padding:var(--gap);margin:5px 10px calc(10px + var(--safe));
-  background:var(--film);border:1px solid var(--rim);border-radius:36px;
+  background:var(--film);border:1px solid var(--rim);border-radius:24px;
   box-shadow:var(--shine),var(--floating)
 }
-#app nav button{gap:1px;min-height:54px;justify-content:center;border-radius:28px;letter-spacing:-.02em;font-weight:550}
+#app nav button{gap:1px;min-height:54px;justify-content:center;border-radius:19px;letter-spacing:-.02em;font-weight:550}
 #app nav button span{height:26px;width:37px;color:inherit;background:none}
 #app nav .active{color:white}
-#app nav .active:not(.danger) svg{color:#ffd066}
-#app nav .danger:not(.active){color:#bd1930}
-[data-theme=dark] #app nav .danger:not(.active){color:#ff99a5}
+#app nav .active:not(.danger) svg{color:#fff}
+#app nav .danger:not(.active){color:var(--action)}
+[data-theme=dark] #app nav .danger:not(.active){color:var(--action)}
 .nav-lens{position:absolute;z-index:-1;pointer-events:none;inset-block:var(--gap);
   width:calc((100% - 2 * var(--gap)) / 5);
   left:calc(var(--gap) + (100% - 2 * var(--gap)) * var(--index) / 5);
-  background:var(--lens);border-radius:32px;
+  background:var(--lens);border-radius:19px;
   box-shadow:inset 0 1px 1px #ffffff70,inset 0 -1px 1px #0002,0 4px 9px #0d1e422e}
-.nav-lens.alert-lens{background:linear-gradient(145deg,#e53c4c,#b01629)}
+.nav-lens.alert-lens{background:var(--lens)}
 @media(max-width:360px){
   #app nav{margin-inline:4px;--gap:3px}
   #app nav button{font-size:10px;letter-spacing:-.035em}
@@ -155,21 +197,16 @@
   #app footer{background:var(--toolbar)}
   #app #urgent-popup{background:linear-gradient(#fff1f2f7,#ffffffdf 65%)}
   [data-theme=dark] #app #urgent-popup{background:linear-gradient(#462732fa,#1b273be8 65%)}
-  #app header{background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
-  #app header:before{content:"";position:absolute;inset:0 0 -9px;z-index:-1;pointer-events:none;
-    background:var(--toolbar);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
-    -webkit-mask-image:linear-gradient(black 70%,transparent);mask-image:linear-gradient(black 70%,transparent)}
   #sheet{background:linear-gradient(135deg,var(--sheet),var(--toolbar))}
   #sheet .sheet-head{background:var(--sheet)}
   #sheet.worker-preview .sheet-head{background:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 }
 @media(prefers-reduced-transparency:reduce){
-  :root,:root[data-theme=dark]{--wash:none;--film:var(--solid);--well:var(--solid);--toolbar:var(--solid);--sheet:var(--solid)}
+  :root,:root[data-theme=dark]{--film:var(--solid);--well:var(--solid);--toolbar:var(--solid);--sheet:var(--solid)}
   #app header,#app footer,#app nav,#app .hero strong,#app .profile-link,#sheet,#sheet .sheet-head,#urgent-popup{
     -webkit-backdrop-filter:none;backdrop-filter:none
   }
   #app header,#app #urgent-popup,[data-theme=dark] #app #urgent-popup{background:var(--solid)}
-  #app header:before,#app:before{display:none}
   #app .hero strong{background:var(--navy)}
 }
 @media(prefers-reduced-motion:no-preference){

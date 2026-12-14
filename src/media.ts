@@ -234,7 +234,7 @@ export async function removeProofs(files:{id:string}[]){
   })
 }
 
-type CameraSession={form:HTMLFormElement,section:HTMLElement,stream?:MediaStream}
+type CameraSession={form:HTMLFormElement,section:HTMLElement,stream?:MediaStream,front?:boolean,photo?:Blob}
 let camera:CameraSession|undefined
 export function closeCamera(){
   if(!camera)return
@@ -242,6 +242,8 @@ export function closeCamera(){
   camera=undefined
   stream?.getTracks().forEach(track=>track.stop())
   section.querySelector('video')!.srcObject=null
+  const image=section.querySelector<HTMLImageElement>('.viewfinder img')
+  if(image){URL.revokeObjectURL(image.src);image.remove()}
   section.querySelector<HTMLElement>('.camera-view')!.hidden=true
   section.querySelector<HTMLElement>('.camera-consent')!.hidden=true
   section.querySelector<HTMLElement>('.photo-actions')!.hidden=false
@@ -259,50 +261,81 @@ export function askCamera(el:HTMLElement){
   prompt.querySelector<HTMLButtonElement>('[data-act=camera-allow]')!.focus({preventScroll:true})
   prompt.scrollIntoView({block:'nearest'})
 }
-export async function startCamera(){
-  const active=camera
-  if(!active)return
-  const {form,section}=active
+export async function startCamera(flip=false){
+  if(!camera)return
+  const {form,section}=camera
+  const front=flip?!camera.front:camera.front
+  // Release the existing lens before asking Android for the other one.
+  closeCamera()
+  const active:CameraSession={form,section,front}
+  camera=active
   const panel=section.querySelector<HTMLElement>('.camera-view')!
   const video=panel.querySelector('video')!
   const status=section.querySelector('.media-status')!
   const capture=panel.querySelector<HTMLButtonElement>('[data-act=capture]')!
+  const swap=panel.querySelector<HTMLButtonElement>('[data-act=camera-flip]')!
   capture.disabled=true
-  section.querySelector<HTMLElement>('.camera-consent')!.hidden=true
+  swap.hidden=true
+  section.querySelector<HTMLElement>('.photo-actions')!.hidden=true
+  panel.querySelector<HTMLElement>('.camera-review')!.hidden=true
+  panel.querySelector<HTMLElement>('.camera-live')!.hidden=false
+  video.hidden=false
   panel.hidden=false
   section.dataset.busy='yes'
   status.textContent='Opening camera…'
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1440}},audio:false})
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:front?'user':'environment'},width:{ideal:1600},height:{ideal:1200}},audio:false})
     if(camera!==active||!form.isConnected){stream.getTracks().forEach(t=>t.stop());return}
     active.stream=stream
     video.srcObject=stream
+    video.style.transform=front?'scaleX(-1)':''
     await video.play()
     if(camera!==active)return
     capture.disabled=false
     status.textContent=''
     panel.scrollIntoView({block:'nearest'})
-  }catch{
+    const devices=await navigator.mediaDevices.enumerateDevices().catch(()=>[])
+    if(camera===active)swap.hidden=devices.filter(d=>d.kind==='videoinput').length<2
+  }catch(err){
     if(camera!==active)return
     closeCamera()
-    status.textContent='Camera unavailable. Allow camera access in app or browser settings and try again, or choose a file.'
+    status.textContent=err instanceof DOMException&&err.name==='NotAllowedError'?
+      'Camera access is off. Allow it in settings or choose a file.':
+      'Could not open the camera. Close other camera apps and try again, or choose a file.'
   }
 }
 export async function capturePhoto(){
   const active=camera
-  if(!active)return
-  const {form,section}=active
+  if(!active?.stream)return
+  const {section}=active
   const video=section.querySelector('video')!
   if(!video.videoWidth)return
+  const shutter=section.querySelector<HTMLButtonElement>('.shutter')!
+  shutter.disabled=true
   const canvas=document.createElement('canvas')
   const factor=Math.min(1,1440/Math.max(video.videoWidth,video.videoHeight))
   canvas.width=Math.round(video.videoWidth*factor)
   canvas.height=Math.round(video.videoHeight*factor)
   canvas.getContext('2d')!.drawImage(video,0,0,canvas.width,canvas.height)
-  const blob=await new Promise<Blob|null>(ok=>canvas.toBlob(ok,'image/jpeg',0.84))
+  const blob=await new Promise<Blob|null>(ok=>canvas.toBlob(ok,'image/jpeg',0.86))
   if(camera!==active)return
+  if(!blob){closeCamera();section.querySelector('.media-status')!.textContent='Could not capture the photo. Try again.';return}
+  active.stream.getTracks().forEach(track=>track.stop())
+  video.srcObject=null
+  video.hidden=true
+  active.photo=blob
+  const image=new Image()
+  image.alt='Captured photo for review'
+  image.src=URL.createObjectURL(blob)
+  video.after(image)
+  section.querySelector<HTMLElement>('.camera-live')!.hidden=true
+  section.querySelector<HTMLElement>('.camera-review')!.hidden=false
+  section.querySelector<HTMLElement>('[data-act=camera-use]')!.focus({preventScroll:true})
+}
+export function usePhoto(){
+  if(!camera?.photo)return
+  const {section,form,photo:blob}=camera
   closeCamera()
-  if(!blob){section.querySelector('.media-status')!.textContent='Could not capture the photo. Try again.';return}
   const proof=section.querySelector<HTMLInputElement>('[name=proof0]')
   if(proof){
     // Use the same validation and device-only storage as a selected file.

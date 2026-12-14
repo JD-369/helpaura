@@ -77,6 +77,7 @@ try{
   await click(c,'tab:emergency');await click(c,'sample-issue');await submit(c,'post')
   await p.locator('#urgent-popup').waitFor()
   await p.locator('[data-act^="open-urgent:"]').click()
+  await c.locator('.urgent .job-summary').click()
   await c.getByText('Worker opened your request').waitFor()
   await p.getByText('Send quote').click()
   await p.locator('[name=rate]').fill('500');await submit(p,'bid')

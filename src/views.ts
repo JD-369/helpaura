@@ -131,7 +131,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.19</p></main>`
+      <p class="note">HelpAura 1.20</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -169,16 +169,18 @@ function login(){
     ${testOptions()}</div>`}</main>`
 }
 function card(p:Provider){
-  return button('provider:'+p.id,`<span class="row top">${workerAvatar(p.name,p.portrait,p.id)}<span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></span>
-  <span><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${p.job}</small></span>
-  <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km'}</span>
-  <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
+  return button('provider:'+p.id,`<span class="row provider-head">
+    ${workerAvatar(p.name,p.portrait,p.id)}
+    <span class="provider-name"><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${esc(p.job)}</small></span>
+    <span class="availability-label ${p.available?'ready':''}">${p.available?'Available':'Busy'}</span></span>
+    <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km'}</span>
+    <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
 }
 export function results(){
   const u=current(), filtered=providers.filter(p=>(sharedWork||u.city===locations[0]) && (!ui.category||p.category===ui.category||p.trades?.includes(ui.category)) &&
     [p.name,p.job,p.location,...p.skills].join(' ').toLowerCase().includes(ui.query.trim().toLowerCase()))
   const title=categories.find(c=>c.id===ui.category)?.label
-  return `<div class="row"><h2>${title?title+' services':sharedWork?'Pilot providers':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
+  return `<div class="row"><h2>${title?title+' services':sharedWork?'Service providers':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
   ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(sharedWork?'No matching workers yet. Post a request or ask a tester to sign in as a provider.':u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')+button('request','Post a job'+icon('ArrowRight',16),'link line center wide')}`
 }
 
@@ -227,8 +229,18 @@ function cameraControls(id=false){
     <p>${id?'Take a photo of your sample ID. It stays on this device.':'Take a photo of the work. You can review it before sending.'}</p>
     <div class="row">${button('camera-close','Not now','link')}${button('camera-allow','Allow camera','primary yellow')}</div>
   </div>
-  <div class="camera-view" hidden><video autoplay muted playsinline></video>
-    <div class="row">${button('camera-close','Cancel','link')}${button('capture',icon('Camera',18)+' Capture','primary yellow','','disabled')}</div></div>
+  <div class="camera-view" hidden>
+    <div class="row camera-top"><strong>${id?'Document camera':'Camera'}</strong>${button('camera-close',icon('X',18),'camera-close','Close camera')}</div>
+    <div class="viewfinder"><video autoplay muted playsinline></video></div>
+    <div class="camera-live">
+      <small>${id?'Fit all four corners in the frame.':'Keep the work area in focus.'}</small>
+      ${button('capture','<span></span>','shutter','Capture','disabled')}
+      ${button('camera-flip',icon('Camera',20)+' Switch','camera-flip','Switch camera','hidden')}
+    </div>
+    <div class="camera-review" hidden>
+      ${button('camera-retake','Retake','link')}${button('camera-use',icon('Check',17)+' Use photo','primary')}
+    </div>
+  </div>
   <small class="media-status" role="status"></small>`
 }
 function photoInput(label="Issue photo"){
@@ -239,7 +251,8 @@ function photoInput(label="Issue photo"){
     ${cameraControls()}<div class="preview"></div></section>`
 }
 function descriptionFields(urgent:boolean,book=false){
-  return `<label>${urgent?'What happened?':'Job description'}<textarea name="details" rows="3" ${book?'':'required'} maxlength="600" placeholder="${urgent?'e.g. A pipe burst under the kitchen sink':'What do you need help with?'}"></textarea></label>
+  const summary=urgent?field('title','What happened?','e.g. Burst pipe under the sink','text','maxlength="80"'):''
+  return `${summary}<label>${urgent?'More details (optional)':'Job description'}<textarea name="details" rows="${urgent?2:3}" ${book||urgent?'':'required'} maxlength="600" placeholder="${urgent?'Anything the worker should know?':'What do you need help with?'}"></textarea></label>
 ${inCloud()&&!sharedWork?'<small>Supabase test · Text only. Use a fictional address.</small>':photoInput()+voiceInput()}`
 }
 function geoAction(){
@@ -371,8 +384,9 @@ function thread(j:Job){
 }
 function homeTop(){
   const u=current()
-  return `<div class="row">
-  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><small>Your location</small><strong class="line">${esc(u.city)} ${icon('ChevronDown',14)}</strong></span>`,'location')}
+  return `<div class="row masthead">
+  <span class="wordmark">Help<span>Aura</span></span>
+  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><strong class="line">${esc(u.city)} ${icon('ChevronDown',14)}</strong></span>`,'location')}
   ${button('modal:alerts',icon('Bell')+(u.unread?'<i></i>':''),'round','Notifications, '+u.unread+' new')}</div>
   <div class="promo" role="region" aria-label="Service offers">
     ${button('pause-offers','<span></span>','offer-pause','Pause offers','aria-pressed="false"')}
@@ -385,7 +399,7 @@ function homeTop(){
   `
 }
 function home(){
-  return `<div class="stack spaced">${homeTop()}
+  return `<div class="stack spaced discovery">${homeTop()}
   <label class="search">${icon('Search',20)}<input type="search" aria-label="Search service providers" placeholder="Search plumber, electrician, driver..." value="${esc(ui.query)}"></label>
   <section id="results">${results()}</section><section><h2>Popular categories</h2>${categoryRow()}</section></div>`
 }
@@ -395,14 +409,14 @@ function detail(){
   const p=selected(), fav=current().favorites.includes(p.id)
   return `<main>${header('Provider profile','back',button('favorite',icon('Heart',20,fav?'fill danger':''),'round',fav?'Remove from favourites':'Add to favourites',`aria-pressed="${fav}"`))}
   <div class="stack spaced inset"><section class="dark profileHero">${workerAvatar(p.name,p.portrait,p.id,'large')}<h2 class="line">${esc(p.name)} ${verified(p)}</h2>
-  <p>${p.job}</p><p class="line">${icon('MapPin',15)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km away'}</p>
+  <p class="line">${p.job} <span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></p><p class="line">${icon('MapPin',15)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km away'}</p>
   ${p.pcc?`<div class="pcc line">${icon('ShieldCheck',16)} Police clearance certificate (PCC)</div>`:''}
   ${sharedWork?'':stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
   <section><h3>About the work</h3><p>${esc(p.description)}</p>${p.hours?`<p>${esc(p.hours)}</p>`:''}<div class="chips">${p.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section>
   ${active?contactButtons(active):`<div class="card row"><div><small>Starting price</small>${price(p)}</div>${sharedWork?'<small>Chat opens after acceptance</small>':button('modal:chat',icon('MessageCircle',17)+' Chat','outline pill line')}</div>`}
   <section class="stack"><div class="row"><h3>Ratings &amp; reviews</h3><span class="line">${rating(p)} (${p.reviewCount})</span></div>
   ${p.reviews.map(r=>`<article class="card"><div class="row"><strong>${r.author}</strong><small>${r.date}</small></div><div class="line stars">${[1,2,3,4,5].map(n=>icon('Star',14,n<=r.rating?'gold fill':'muted')).join('')}</div><p>${r.text}</p></article>`).join('')}</section></div></main>
-  <footer class="row"><div><small>Pricing</small><h2>${rateLabel(p.price,p.priceUnit)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.available?(p.price?' Book '+esc(p.name.split(' ')[0]):' Make an offer'):'Currently busy'),'primary yellow','',p.available?'':'disabled')}</footer>`
+  <footer class="row"><div><small>Pricing</small><h2>${rateLabel(p.price,p.priceUnit)}</h2></div>${button('modal:book',icon('CalendarCheck',18)+(p.price?' Book '+esc(p.name.split(' ')[0]):' Make an offer'),'primary yellow')}</footer>`
 }
 function bookingsPage(pro=false){
   const jobs=db.jobs.filter(j=>pro?j.assigned===db.session:j.owner===db.session&&j.providerId)
@@ -434,7 +448,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.19</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.20</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -445,16 +459,18 @@ function testBar(){
     ${button('logout',solo?'End test':'Disconnect','disconnect')}
   </div>`
 }
-function emergencyPager(){
-  const tabs=['Post emergency','My emergencies']
-  return header('Emergency service')+`<div class="booking-pager request-pager" style="--page:${Number(ui.requests)}">
-    <div class="segments post-tabs urgent-tabs" role="tablist" aria-label="Emergency">
-      ${tabs.map((label,i)=>button(i?'requests':'new-request',label+(i?quoteCount():''),'','',
-        `role="tab" id="urgent-tab-${i}" aria-controls="urgent-panel-${i}"`)).join('')}
+function requestPager(urgent:boolean){
+  const tabs=urgent?['Post emergency','My emergencies']:['New request','My requests']
+  const prefix=urgent?'urgent':'post'
+  const title=urgent?'Emergency service':'Job requests'
+  return header(title)+`<div class="booking-pager request-pager" style="--page:${Number(ui.requests)}">
+    <div class="segments post-tabs ${urgent?'urgent-tabs':''}" role="tablist" aria-label="${title}">
+      ${tabs.map((label,i)=>button(i?'requests':'new-request',label+(urgent&&i?quoteCount():''),'','',
+        `role="tab" id="${prefix}-tab-${i}" aria-controls="${prefix}-panel-${i}"`)).join('')}
     </div>
     <div class="booking-window"><div class="booking-track">
-      <section class="booking-page" id="urgent-panel-0" role="tabpanel" aria-labelledby="urgent-tab-0">${postForm(true)}</section>
-      <section class="booking-page" id="urgent-panel-1" role="tabpanel" aria-labelledby="urgent-tab-1">${requestList(true)}</section>
+      <section class="booking-page composer" id="${prefix}-panel-0" role="tabpanel" aria-labelledby="${prefix}-tab-0">${postForm(urgent)}</section>
+      <section class="booking-page submissions" id="${prefix}-panel-1" role="tabpanel" aria-labelledby="${prefix}-tab-1">${requestList(urgent)}</section>
     </div></div>
   </div>`
 }
@@ -463,28 +479,10 @@ export function requestList(urgent:boolean){
   const jobs=db.jobs.filter(j=>j.owner===db.session&&!j.providerId&&!!j.urgent===urgent&&!expired(j))
   if(urgent)jobs.sort((a,b)=>Number(archived(a))-Number(archived(b))||(b.postedAt||0)-(a.postedAt||0))
   return `<div class="stack inset request-list">
-    ${urgent&&jobs.some(j=>j.id===ui.posted)?`<div class="success sent row"><strong class="line" role="status">${icon('CircleCheck',18)} Priority request saved</strong>${solo?button('swap','Open worker screen','link'):''}</div>`:''}
+    ${jobs.some(j=>j.id===ui.posted)?`<div class="success sent row"><strong class="line" role="status">${icon('CircleCheck',18)} ${urgent?'Priority request saved':'Job posted'}</strong>${solo?button('swap','Open worker screen','link'):''}</div>`:''}
     ${jobs.map(j=>jobCard(j,false)).join('')||
     empty(urgent?'Your emergency posts and worker quotes will appear here.':'Your job requests and provider quotes will appear here.')+
     button('new-request',urgent?'Post an emergency':'Post a request',urgent?'primary red':'primary yellow')}</div>`
-}
-
-function post(){
-  const title=header('Job requests')+`<div class="segments post-tabs">
-    ${button('new-request','New request',ui.requests?'':'chosen','','aria-pressed="'+!ui.requests+'"')}
-    ${button('requests','My requests',ui.requests?'chosen':'','','aria-pressed="'+ui.requests+'"')}</div>`
-  if(ui.requests)return title+requestList(false)
-  const posted=db.jobs.find(j=>j.id===ui.posted)
-  if(posted){
-    const help=sharedWork?'Shared with pilot providers. Check My requests for quotes.':
-      paired?'Shared with your test worker.':'Saved to the local provider dashboard. No external provider has been contacted.'
-    return title+`<div class="success">${icon('CircleCheck',56,'gold')}<h2>Job posted</h2>
-      ${solo?button('swap','Open worker screen','primary yellow wide'):''}
-      <p role="status">${help}</p>
-      ${button('requests','View my requests','primary wide')}
-      ${button('again','Post another','link')}</div>`
-  }
-  return title+postForm(false)
 }
 
 export function postForm(urgent:boolean){
@@ -652,12 +650,32 @@ function reviewForm(j:Job){
     <small>Confirm only if the work is complete. This adds ${formatPrice(j.budget)} to the worker’s earnings. Your feedback is shared with the worker.</small>
     ${submit('Confirm completion','yellow')}${button('close','Not finished yet','link center')}</form>`
 }
+// Only build attachments, contact controls and work actions on explicit disclosure.
+export const expandedJobs=new Set<string>()
 function jobCard(j:Job,pro:boolean){
+  const locked=pro&&!current().online
+  const open=!locked&&expandedJobs.has(j.id)
+  const start=j.schedule?.start
+  const when=start?displayDate(start.slice(0,10))+' · '+start.slice(11):
+    j.displayTime?j.date+' · '+j.displayTime:j.date?displayDate(j.date):
+    j.postedAt?new Date(j.postedAt).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):'Time to be arranged'
+  const worker=!j.assigned&&!j.providerId?'Awaiting provider':
+    pro&&sharedWork?current().name:providerName(j)
+  const kind=(j.urgent?'Emergency · ':'')+categoryName(j.category)
+  const title=j.urgent&&j.title===j.details?j.title.split(/[\n.!?]/)[0].trim().slice(0,72):j.title
+  const summary=`<span class="job-type">${esc(kind)}</span>
+    <strong>${esc(title||kind)}</strong>
+    <span class="line">${icon('UserRound',15)} ${esc(worker)}</span>
+    <span class="line">${icon('CalendarDays',15)} ${esc(when)}</span>
+    <span class="job-ref">ID ${esc(j.id)}</span>
+    ${icon('ChevronDown',19,'expand-icon')}`
+  return `<article class="card job ${j.urgent?'urgent':''} ${locked?'locked':''}" data-job="${esc(j.id)}" ${locked?'inert':''}>
+    ${button('expand-job',summary,'job-summary','',`aria-expanded="${open}" ${locked?'disabled':''}`)}
+    <div class="job-body" ${open?'':'hidden'}>${open?jobDetails(j,pro):''}</div></article>`
+}
+export function jobDetails(j:Job,pro:boolean){
   const u=current(),owner=db.users.find(a=>a.id===j.owner)
-  if(pro&&!u.online)return `<article class="card stack job locked" aria-disabled="true" inert>
-    <div class="row"><h3>${esc(j.title)}</h3><span class="badge grey">${jobStatus(j)}</span></div>
-    <small>${categoryName(j.category)} · Go online to see details</small>
-    ${button('',!j.assigned?(canQuote(j)?'Send quote':j.providerId?'Accept booking':'Accept job'):'Job unavailable','primary wide','','disabled')}</article>`
+  if(pro&&!u.online)return ''
   const direct=!!j.providerId
   const participant=pro?esc(owner?.name||j.customer||'Customer'):esc(providerName(j))
   const title=pro&&direct&&!sharedWork?'For '+esc(providerName(j)):categoryName(j.category)
@@ -671,14 +689,14 @@ function jobCard(j:Job,pro:boolean){
       if(!j.quotes?.some(b=>b.provider===u.id&&!b.sample))action=button('bid:'+j.id,'Send quote','primary yellow wide','',u.online?'':'disabled')
     }else if(!j.assigned)action=button('accept:'+j.id,direct?'Accept booking':'Accept job','primary yellow wide','',u.online?'':'disabled')
   }else if(!pro&&j.providerId&&providers.some(p=>p.id===j.providerId))action=button('provider:'+j.providerId,'Book again','link')
-  return `<article data-job="${esc(j.id)}" class="card stack job ${j.urgent?'urgent':''}">
-  <div class="row top"><div><h3>${esc(j.title)}</h3><small>${participant} · ${title}</small></div>
+  return `<div class="stack job-content">
+  <div class="row top"><div><small>${participant} · ${title}</small></div>
   <span class="badge ${archived(j)?'grey':''}">${jobStatus(j)}</span></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
   ${workPanel(j,pro)}
   ${!pro&&j.urgent?quoteList(j,false):''}
   ${pro?'':receipt(j)}
-  ${j.details&&j.title!==j.details?`<p>${esc(j.details)}</p>`:''}
+  ${j.details?`<p>${esc(j.details)}</p>`:''}
   ${mediaTag(j.photo,true)}${mediaTag(j.voice)}
   <div class="info">${date?`Start <span>${date}</span>`:''}
   ${s?`End <span>${end}</span>Duration <span>${durationText(s.minutes)} · ${rateLabel(s.rate,s.unit)}</span>`:''}
@@ -686,7 +704,7 @@ function jobCard(j:Job,pro:boolean){
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
   ${pro||!j.urgent?quoteList(j,pro):''}
   ${canContact(j)?contactButtons(j):''}
-  <div class="row border"><strong>${j.assigned&&!j.cancelled?'Agreed price · ':!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):j.cancelled?'Cancelled':j.quotes?.length?(pro?'Quote sent':'Awaiting selection'):'Quote pending'}</strong>${action}</div></article>`
+  <div class="row border"><strong>${j.assigned&&!j.cancelled?'Agreed price · ':!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):j.cancelled?'Cancelled':j.quotes?.length?(pro?'Quote sent':'Awaiting selection'):'Quote pending'}</strong>${action}</div></div>`
 }
 function ledger(){
   const u=current()
@@ -748,8 +766,8 @@ export function view(){
   switch(ui.page){
     case 'home':body=home();break
     case 'bookings':return `<main class="bookings">${banner}${bookingsPage()}</main>${nav()}`
-    case 'post':body=post();break
-    case 'emergency':return '<main class="bookings emergency">'+banner+emergencyPager()+'</main>'+nav()
+    case 'post':return '<main class="bookings">'+banner+requestPager(false)+'</main>'+nav()
+    case 'emergency':return '<main class="bookings emergency">'+banner+requestPager(true)+'</main>'+nav()
     default:body=profile()
   }
   return `<main>${banner}${body}</main>${nav()}`
@@ -847,7 +865,7 @@ export function sheetView(){
     }
     case 'book':
       title=(p.price?'Book ':'Make an offer to ')+esc(p.name)
-      body=`<form id="book">${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
+      body=`<form id="book">${p.trades&&p.trades.length>1?`<label>Service<select name="service">${p.trades.map(t=>`<option value="${esc(t)}" ${t===(ui.category||p.category)?'selected':''}>${esc(categoryName(t))}</option>`).join('')}</select></label>`:''}${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
       ${cancelInfo}<small>${inCloud()||solo?'Chat and voice notes open after acceptance.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit(p.price?'Confirm booking':'Send offer','yellow')}</form>`
       break
     case 'chat':{

@@ -24,6 +24,11 @@ export async function finishJob(c,p,title,photo=false){
   const job=page=>page.locator('.job').filter({hasText:title})
   const submit=(page,id)=>page.locator('#'+id+' [type=submit]').click()
   const tap=(page,action)=>page.locator('[data-act="'+action+'"]').first().click()
+  async function expand(page){
+    const button=job(page).locator('.job-summary')
+    if(await button.getAttribute('aria-expanded')==='false')await button.click()
+  }
+  await expand(p)
   await job(p).getByText('Cancel',{exact:true}).click()
   await p.getByText('Keep job').click()
   await job(p).getByText('Start journey').click()
@@ -40,6 +45,7 @@ export async function finishJob(c,p,title,photo=false){
   assert.match(code,/^[0-9]{4}$/)
   if(c===p){
     await c.getByText('Got it').click();await tap(c,'swap')
+    await expand(p)
     await job(p).getByText('Verify arrival').click()
   }
   await p.fill('[name=arrival]',code==='0000'?'0001':'0000')
@@ -59,6 +65,7 @@ export async function finishJob(c,p,title,photo=false){
     await p.reload()
     await p.getByText(/^Connected ·/).waitFor()
     await tap(p,'tab:bookings')
+    await expand(p)
     await timer.waitFor()
     assert.notEqual(await timer.innerText(),'00:00:00')
   }
@@ -79,6 +86,7 @@ export async function finishJob(c,p,title,photo=false){
   await submit(c,'review-work')
   assert.ok(await c.locator('#review-work').isVisible())
   await c.getByText('Not finished yet').click()
+  await expand(c)
   await job(c).getByText('Review and confirm').click()
   await c.locator('[name=rating][value="5"]').check()
   if(photo){

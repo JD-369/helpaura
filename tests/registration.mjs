@@ -23,7 +23,8 @@ export async function registerProvider(page,camera=false){
   if(camera){
     await form.getByText('Take photo',{exact:true}).click()
     await form.getByText('Allow camera',{exact:true}).click()
-    await form.getByText('Capture',{exact:true}).click()
+    await form.getByRole('button',{name:'Capture',exact:true}).click()
+    await form.getByRole('button',{name:'Use photo'}).click()
     await form.getByText('ID-photo.jpg',{exact:true}).waitFor()
     assert.ok(await chooser.evaluate(el=>el.files[0].size>300))
   }else await chooser.setInputFiles({name:'wrong-id.pdf',mimeType:'application/pdf',buffer:Buffer.from('sample')})

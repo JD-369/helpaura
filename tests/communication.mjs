@@ -12,6 +12,10 @@ export async function communication(c,p){
     await act(c,'record')
     await c.waitForFunction(()=>document.querySelector('.preview audio')?.readyState>=1)
   }
+  for(const page of [c,p]){
+    const row=page.locator('.job').filter({hasText:/Fix fence|Plumber service/}).first().locator('.job-summary')
+    if(await row.getAttribute('aria-expanded')==='false')await row.click()
+  }
   await job(c).getByText('Chat & voice').click()
   await recording();await submit('thread')
   await c.locator('.messages audio[src]').waitFor()

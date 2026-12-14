@@ -13,88 +13,61 @@ import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
 import { storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
-import { postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
+import { categoryName, expandedJobs, jobDetails, postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
 
 import { quote, asUnit, billableText, rateTotal, expiration, refundFor } from './pricing.ts'
-import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, previewDraft, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
+import { sharedDraft, askCamera, closeCamera, startCamera, capturePhoto, usePhoto, refreshMedia, draft, addPhoto, persistDraft, deleteMedia, mediaPending, record, stopRecording, discard } from './media.ts'
 import { callJob, validateCall, endCall } from './calls.ts'
 try{if(localStorage.getItem('helpaura.theme')==='dark')document.documentElement.dataset.theme='dark'}catch{}
 const root=document.querySelector<HTMLElement>('#app')!
 const sheet=document.querySelector<HTMLDialogElement>('#sheet')!
 const toast=document.querySelector<HTMLElement>('#toast')!
 let hideToast=0
-let postDraft:HTMLFormElement|undefined
-let draftPage='',draftScroll=0,listScroll=0
 let pendingRequestRefresh=false
 let bookingPager:ReturnType<typeof mountPager>
 let offers:ReturnType<typeof mountOffers>
-function switchEmergency(show:boolean){
+function switchRequest(show:boolean){
   const form=root.querySelector<HTMLFormElement>('#post')!
   closeCamera()
   if(form.dataset.pending||mediaPending(form)){
     flash('Finish recording or preparing your request first.')
     return false
   }
-  const previous=root.querySelector(show?'#urgent-panel-0':'#urgent-panel-1')
+  const previous=root.querySelector(show?'.composer':'.submissions')
   previous?.querySelectorAll('audio').forEach(el=>el.pause())
   if(!show&&ui.posted){
     ui.posted=''
     root.querySelector('.sent')?.remove()
-    form.outerHTML=postForm(true)
-    root.querySelector('#urgent-panel-0')!.scrollTop=0
+    form.outerHTML=postForm(ui.page==='emergency')
+    updatePrice(root.querySelector('#post'))
+    root.querySelector('.composer')!.scrollTop=0
     refreshMedia()
   }
   return true
 }
-function updateEmergencies(){
-  const list=root.querySelector<HTMLElement>('#urgent-panel-1')
+function updateRequests(){
+  const list=root.querySelector<HTMLElement>('.submissions')
   if(!list)return
-  list.innerHTML=requestList(true)
+  list.innerHTML=requestList(ui.page==='emergency')
   refreshQuoteCounts()
   refreshMedia()
   updateClock()
 }
 function requestTab(show:boolean,page=ui.page==='emergency'?'emergency':'post'){
-  if(ui.page===page&&page==='emergency'){
-    bookingPager?.select(show)
-    return
-  }
-  if(ui.page===page&&show===ui.requests&&(!ui.posted||show))return
-  const form=root.querySelector<HTMLFormElement>('#post')
-  if(form?.querySelector('.camera-view:not([hidden]),.camera-consent:not([hidden])'))closeCamera()
-  if(form&&(mediaPending(form)||form.dataset.pending))return flash('Finish recording or preparing the photo first.')
-  const scroll=root.querySelector('main')?.scrollTop||0
-  if(ui.page===page&&form&&show){postDraft=form;draftPage=page;draftScroll=scroll}
-  if(ui.page===page&&ui.requests)listScroll=scroll
+  if(ui.page===page)return bookingPager?.select(show)
   ui.requests=show
   ui.page=page
   ui.posted=''
   render()
-  root.querySelector('main')!.scrollTop=show?listScroll:draftScroll
-  if(page==='post')animateRequests(show)
 }
-function animateRequests(show:boolean){
-  if(reduced())return
-  root.querySelector('.request-list,#post')?.animate([
-    {transform:'translateY('+(show?8:-8)+'px)',opacity:.65},
-    {transform:'none',opacity:1}
-  ],{duration:320,easing:spring})
-}
-function showPosted(id:string,urgent:boolean){
+function showPosted(id:string){
   ui.posted=id
-  if(urgent&&ui.page==='emergency'&&bookingPager){
-    const form=root.querySelector<HTMLFormElement>('#post')!
-    delete form.dataset.pending
-    updateEmergencies()
-    root.querySelector('#urgent-panel-1')!.scrollTop=0
-    bookingPager.select(true)
-    if(!save())flash('Storage unavailable. Changes are temporary.')
-    return
-  }
-  ui.requests=urgent
-  draftScroll=listScroll=0
-  postDraft=undefined
-  render()
+  const form=root.querySelector<HTMLFormElement>('#post')!
+  delete form.dataset.pending
+  updateRequests()
+  root.querySelector('.submissions')!.scrollTop=0
+  bookingPager?.select(true)
+  if(!save())flash('Storage unavailable. Changes are temporary.')
 }
 function flash(message:string){
   clearTimeout(hideToast)
@@ -125,9 +98,9 @@ function closeSheet(){
 }
 function render(preserve=false,message=''){
   pendingRequestRefresh=false
-  if(preserve&&ui.page==='emergency'&&root.querySelector('.request-pager')){
+  if(preserve&&root.dataset.page===ui.page&&root.querySelector('.request-pager')){
     closeSheet()
-    updateEmergencies()
+    updateRequests()
     if(!save())flash('Storage unavailable. Changes are temporary.')
     else if(message)flash(message)
     return
@@ -144,6 +117,7 @@ function render(preserve=false,message=''){
   offers?.destroy()
   const oldTab=root.dataset.page===ui.page?undefined:lensPosition(root)
   const oldPage=root.dataset.page
+  if(oldPage!==ui.page)expandedJobs.clear()
   root.dataset.page=ui.page
   root.innerHTML=view()
   moveLens(root,oldTab)
@@ -155,15 +129,9 @@ function render(preserve=false,message=''){
       {duration:320,easing:spring})
   }
   attachWorkSlides()
-  bookingPager=mountPager(root,positions,switchEmergency)
+  bookingPager=mountPager(root,positions,switchRequest)
   offers=mountOffers(root)
   refreshCodeTimer()
-  if(ui.page!==draftPage){postDraft=undefined;draftScroll=listScroll=0;draftPage=ui.page}
-  if(!ui.requests&&postDraft){
-    root.querySelector('#post')?.replaceWith(postDraft)
-    for(const kind of ['voice','photo'] as const)if(draft(postDraft)[kind])previewDraft(postDraft,kind)
-    postDraft=undefined
-  }
   refreshMedia()
   updateClock()
   updatePrice(root.querySelector('#post'))
@@ -216,8 +184,8 @@ function start(user?:Account){
   showStart(user)
 }
 function showStart(user?:Account){
-  postDraft=undefined
-  draftScroll=listScroll=0
+
+  expandedJobs.clear()
   endCall()
   clearTimeout(hideToast)
   toast.textContent=''
@@ -332,8 +300,8 @@ async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
 }
 
 // The thumb must travel from the left edge. A tap on the track cannot end a job.
-function attachWorkSlides(){
-  for(const input of root.querySelectorAll<HTMLInputElement>('input[data-work]')){
+function attachWorkSlides(container:HTMLElement=root){
+  for(const input of container.querySelectorAll<HTMLInputElement>('input[data-work]')){
     const track=input.parentElement!
     let pointer:number|undefined
     function progress(n:number){
@@ -395,6 +363,26 @@ function handle(action:string,el:HTMLElement){
   const u=current()
   if(inCloud()&&['online','accept'].includes(cmd))return runWorkerAction(cmd,value,el)
   switch(cmd){
+    case 'expand-job':{
+      const card=el.closest<HTMLElement>('[data-job]')!
+      const job=db.jobs.find(j=>j.id===card.dataset.job)
+      if(!job||expired(job)||(u.role==='provider'&&!u.online))return
+      const open=!expandedJobs.has(job.id)
+      const body=card.querySelector<HTMLElement>('.job-body')!
+      if(open)expandedJobs.add(job.id)
+      else expandedJobs.delete(job.id)
+      el.setAttribute('aria-expanded',String(open))
+      body.hidden=!open
+      body.innerHTML=open?jobDetails(job,u.role==='provider'):''
+      if(open){
+        attachWorkSlides(body)
+        updateClock()
+        enterView(body)
+        card.scrollIntoView({block:'nearest',behavior:reduced()?'instant':'smooth'})
+      }
+      refreshMedia()
+      return
+    }
     case 'restore':return resumeSession()
     case 'forget-session':start();return
     case 'registration-back':registrationBack();return
@@ -432,7 +420,7 @@ function handle(action:string,el:HTMLElement){
     }
     case 'sample-issue':{
       if(!(paired||sharedWork)||ui.page!=='emergency')return
-      for(const [key,sample] of Object.entries({details:'Burst pipe under the sink',address:'Test flat 4, Kochi',phone:'0000000000'})){
+      for(const [key,sample] of Object.entries({title:'Burst pipe under the sink',address:'Test flat 4, Kochi',phone:'0000000000'})){
         const field=root.querySelector<HTMLInputElement>('#post [name="'+key+'"]')
         if(field&&!field.value.trim())field.value=sample
       }
@@ -442,7 +430,7 @@ function handle(action:string,el:HTMLElement){
       if(!solo||root.querySelector('form[data-pending]'))return
       const next=u.role==='customer'?'provider':'customer'
       if(next==='provider')enableChime()
-      postDraft=undefined
+
       start(db.users.find(user=>user.role===next)!)
       if(next==='provider'&&db.jobs.some(j=>j.assigned===db.session&&!archived(j))){ui.page='bookings';render()}
       if(next==='customer'){
@@ -519,7 +507,9 @@ function handle(action:string,el:HTMLElement){
       return
     }
     case 'camera':return askCamera(el)
-    case 'camera-allow':return startCamera()
+    case 'camera-allow':case 'camera-retake':return startCamera()
+    case 'camera-flip':return startCamera(true)
+    case 'camera-use':return usePhoto()
     case 'camera-close':return closeCamera()
     case 'capture':return capturePhoto()
     case 'record':return record(el.closest('form')!,el)
@@ -532,7 +522,6 @@ function handle(action:string,el:HTMLElement){
       updatePrice(form)
       return
     }
-    case 'again':ui.posted='';break
     case 'dismiss-urgent':hideUrgent();return
     case 'open-urgent':{
       hideUrgent()
@@ -543,7 +532,8 @@ function handle(action:string,el:HTMLElement){
       cloudReceipt(value,'opened')
       ui.page='requests'
       render()
-      root.querySelector<HTMLElement>('[data-job="'+value+'"]')?.scrollIntoView({behavior:reduced()?'instant':'smooth',block:'center'})
+      const button=root.querySelector<HTMLElement>('[data-job="'+value+'"] .job-summary')
+      if(button?.getAttribute('aria-expanded')==='false')button.click()
       return
     }
     case 'nearby':ui.page='requests';break
@@ -678,7 +668,7 @@ async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
   if(form.id==='book'||form.id==='post'){
     const direct=form.id==='book',urgent=!direct&&ui.page==='emergency'
     const p=selected(),id=uid()
-    if(direct&&!p?.available)throw Error('Provider unavailable.')
+    if(direct&&!p)throw Error('Provider unavailable.')
     if(urgent&&sharedWork&&!phoneValid(value('phone')))throw Error('Enter a valid contact number.')
     if(urgent)expiration(Number(value('expiry')))
     const schedule=urgent?undefined:formPrice(form).schedule
@@ -687,11 +677,11 @@ async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
     const files=sharedWork?await sharedDraft(form):{}
     if(!form.isConnected)return
     await cloudAction('post',{...files,id,urgent,schedule,minutes:urgent?Number(value('expiry')):undefined,
-      providerId:direct?p.id:undefined,title:direct?p.job+' service':value('title')||value('details'),
-      details:value('details'),category:direct?p.category:ui.trade,address:value('address')})
+      providerId:direct?p.id:undefined,title:direct?(value('service')?categoryName(value('service')):p.job)+' service':value('title'),
+      details:value('details'),category:direct?(value('service')||p.category):ui.trade,address:value('address')})
     if(!form.isConnected)return
     if(direct){ui.page='bookings';ui.past=false}
-    else return showPosted(id,urgent)
+    else return showPosted(id)
     render(false,'Saved to Supabase')
     return
   }
@@ -923,7 +913,7 @@ document.addEventListener('submit',async e=>{
     if(!cancelJob(j,value('reason')))return error('Enter a cancellation reason.')
     sendPair('cancel',j.id,value('reason'))
     notify(u,'Booking cancelled',j.title+' · Estimated refund '+formatPrice(j.cancelled!.refund))
-    return render(ui.page==='emergency','Cancelled · Refund '+formatPrice(j.cancelled!.refund))
+    return render(true,'Cancelled · Refund '+formatPrice(j.cancelled!.refund))
   }
   if(form.id==='thread'){
     const j=getJob(),text=value('message')
@@ -946,7 +936,7 @@ document.addEventListener('submit',async e=>{
   if(form.id==='book'||form.id==='post'){
     const direct=form.id==='book', urgent=!direct&&ui.page==='emergency'
     if(urgent&&!phoneValid(value('phone')))return error('Enter a valid contact number.')
-    if(direct&&!p.available)return error('Provider unavailable.')
+    if(direct&&!p)return error('Provider unavailable.')
     try{
       const cost=urgent?undefined:formPrice(form)
       const expiresAt=urgent?expiration(Number(value('expiry'))):undefined
@@ -956,8 +946,8 @@ document.addEventListener('submit',async e=>{
       const files=await persistDraft(form)
       if(!form.isConnected)return
       const id=uid()
-      const title=direct?p.job+' service':value('title')||value('details')
-      db.jobs.unshift({id,postedAt:Date.now(),owner:u.id,providerId:direct?p.id:undefined,title,details:value('details'),category:direct?p.category:ui.trade,
+      const title=direct?(value('service')?categoryName(value('service')):p.job)+' service':value('title')
+      db.jobs.unshift({id,postedAt:Date.now(),owner:u.id,providerId:direct?p.id:undefined,title,details:value('details'),category:direct?(value('service')||p.category):ui.trade,
         address:value('address'),budget:cost?.total||0,date:value('date'),schedule:cost?.schedule,
         phone:value('phone'),urgent,expiresAt,...files})
       if(!save()){const removed=db.jobs.shift()!;deleteMedia([removed]);return error('Not enough storage to save the booking.')}
@@ -972,7 +962,7 @@ document.addEventListener('submit',async e=>{
       if(direct){
         notify(u,'Booking requested',p.name+' · '+displayDate(value('date'))+' at '+value('time'))
         ui.page='bookings';ui.past=false;render(false,'Waiting for provider acceptance')
-      }else showPosted(id,urgent)
+      }else showPosted(id)
     }catch(e){error(e instanceof Error?e.message:'Could not save your request.')}
     finally{delete form.dataset.pending}
   }
@@ -1030,7 +1020,11 @@ document.addEventListener('change',e=>{
     box.querySelector('.file-name')!.textContent=''
     input.form!.querySelector('.error')!.textContent=''
   }
-  if(input.name.startsWith('proof')&&input.closest('.proof'))input.closest('.proof')!.querySelector('small')!.textContent=input.files?.[0]?.name||''
+  if(input.name.startsWith('proof')&&input.closest('.proof')){
+    const proof=input.closest('.proof')!
+    const label=proof.querySelector('.file-name')||proof.querySelector(':scope > small:last-child')
+    if(label)label.textContent=input.files?.[0]?.name||''
+  }
   if(input.name==='photo'&&input.files?.length)void addPhoto(input)
 })
 function pruneExpired(){
@@ -1055,7 +1049,7 @@ function checkExpiry(){
   checkUrgent()
   if(pruneExpired()){
     refreshQuoteCounts()
-    if(root.querySelector('[data-expiry]')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted))render(true,'Emergency post expired')
+    if(root.querySelector('.job.urgent')||ui.posted&&!db.jobs.some(j=>j.id===ui.posted))render(true,'Emergency post expired')
   }
   updateClock()
   promptCustomer()
@@ -1169,7 +1163,7 @@ function updateSession(){
   }
   if(current().role==='customer'){
     refreshQuoteCounts()
-    if(ui.modal&&(ui.page==='emergency'||ui.requests||ui.posted))pendingRequestRefresh=true
+    if(ui.modal&&root.querySelector('.request-pager'))pendingRequestRefresh=true
   }
   if(ui.modal==='thread'){
     if(!canContact(getJob()))return render(true,'Chat closed')
@@ -1182,7 +1176,7 @@ function updateSession(){
     return
   }
   if(ui.modal&&current().role==='provider'&&!current().online&&['bid','thread','depart','worker-cancel','verify'].includes(ui.modal))return render(true)
-  if(!ui.modal&&ui.page==='emergency')return updateEmergencies()
+  if(!ui.modal&&root.querySelector('.request-pager'))return updateRequests()
   if(ui.modal||root.querySelector('form'))return
   if(sharedWork&&ui.page==='detail'&&!selected())ui.page='home'
   if(ui.page==='bookings'||ui.page==='detail'||ui.requests||ui.posted||current().role==='provider'||
@@ -1203,9 +1197,9 @@ document.addEventListener('touchstart',e=>{
   const target=e.target as Element,t=e.touches[0]
   if(target.closest('input,textarea,select,audio,.rail,.promo,#call,#urgent-popup,.upload,nav'))return
   const area=sheet.open?(target.closest('.sheet-head')?'sheet':''):
-    ui.page==='intro'?'intro':ui.page==='post'?'post':
+    ui.page==='intro'?'intro':
     current()?.role==='provider'&&ui.page==='home'?'jobs':ui.page==='detail'?'detail':''
-  const panel=sheet.open?sheet:root.querySelector<HTMLElement>(area==='post'?'#post,.request-list,.success':'main')!
+  const panel=sheet.open?sheet:root.querySelector<HTMLElement>('main')!
   if(area)touch={x:t.clientX,y:t.clientY,start:e.timeStamp,area,panel,offset:0}
 },{passive:true})
 document.addEventListener('touchmove',e=>{
@@ -1241,8 +1235,7 @@ document.addEventListener('touchend',e=>{
   if(Math.abs(dx)<(e.timeStamp-t.start<240?30:52)||Math.abs(dx)<Math.abs(dy)*1.3)return settle(t)
   if(area==='intro')return changeStep(ui.step+(dx<0?1:-1))
   else if(area==='jobs')ui.page=dx<0?'bookings':'requests'
-  else if(area!=='post'&&!(area==='detail'&&dx>0))return settle(t)
-  if(area==='post'){t.panel.style.transform='';requestTab(dx<0);if(t.panel.isConnected)settle(t);return}
+  else if(!(area==='detail'&&dx>0))return settle(t)
   else if(area==='detail')back()
   else render()
   if(t.panel.isConnected)return settle(t)

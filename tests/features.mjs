@@ -79,6 +79,13 @@ try{
   await recording()
   await submit('post')
   await act(c,'requests')
+  for(const page of [p,c]){
+    const row=page.locator('.job').filter({hasText:'Fix fence'})
+    await row.waitFor()
+    assert.doesNotMatch(await row.innerText(),/Garden shed|Loose boards/)
+    assert.equal(await row.locator('img,audio').count(),0)
+    await row.locator('.job-summary').click()
+  }
   await job(p).locator('img[src]').waitFor()
   await job(p).locator('audio[src]').waitFor()
   assert.equal(await job(c).locator('.contact').count(),0)
@@ -91,7 +98,7 @@ try{
   await communication(c,p)
   await act(c,'tab:emergency')
   assert.equal(await c.locator('[name=expiry]').inputValue(),'60')
-  await fill('expiry','1');await fill('details','Urgent water leak')
+  await fill('expiry','1');await fill('title','Urgent water leak')
   await submit('post')
   await act(c,'requests')
   await c.locator('.job').filter({hasText:'Urgent water leak'}).waitFor()
