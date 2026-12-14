@@ -539,6 +539,7 @@ async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
     await cloudAction('post',{...files,id,urgent,schedule,minutes:urgent?Number(value('expiry')):undefined,
       providerId:direct?p.id:undefined,title:direct?p.job+' service':value('title')||value('details'),
       details:value('details'),category:direct?p.category:ui.trade,address:value('address')})
+    if(!form.isConnected)return
     if(direct){ui.page='bookings';ui.past=false}
     else return showPosted(id,urgent)
     render(false,'Saved to Supabase')
@@ -769,7 +770,7 @@ document.addEventListener('submit',async e=>{
     if(!cancelJob(j,value('reason')))return error('Enter a cancellation reason.')
     sendPair('cancel',j.id,value('reason'))
     notify(u,'Booking cancelled',j.title+' · Estimated refund '+formatPrice(j.cancelled!.refund))
-    return render(false,'Cancelled · Refund '+formatPrice(j.cancelled!.refund))
+    return render(ui.page==='emergency','Cancelled · Refund '+formatPrice(j.cancelled!.refund))
   }
   if(form.id==='thread'){
     const j=getJob(),text=value('message')

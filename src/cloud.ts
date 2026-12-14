@@ -47,6 +47,7 @@ async function cloudRequest(config:CloudConfig,action:string,payload:object,last
     if(config.bearer&&res.status===401)throw Error('Session expired. Log in again.')
     if(res.status===404)throw Error('Run the HelpAura setup SQL in this project first.')
     if(res.status===401||res.status===403)throw Error('Check the publishable key and your role’s test code. Codes expire after 7 days.')
+    if(!res.ok&&action==='delete_account')throw Error('Deletion could not be confirmed. Your local profile is unchanged. Check your connection or contact the pilot administrator.')
     if(!res.ok)throw Error('Change not confirmed. Check job status and try again.')
     const data:Snapshot=await res.json()
     if(!Number.isSafeInteger(data.revision)||!(data.jobs===null||Array.isArray(data.jobs)))throw Error('Unexpected response from database.')

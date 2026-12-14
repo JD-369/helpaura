@@ -48,12 +48,19 @@ try{
   await page.locator('.urgent img[src]').waitFor()
   await click('new-request')
   assert.equal(await page.locator('[name=details]').inputValue(),'')
+  await page.locator('[name=details]').fill('Keep this for later')
+  await click('requests')
+  await page.locator('.urgent [data-act^="cancel:"]').click()
+  await page.locator('#cancel-job [name=reason]').fill('Testing a new draft')
+  await page.locator('#cancel-job button[type=submit]').click()
+  await click('new-request')
+  assert.equal(await page.locator('[name=details]').inputValue(),'Keep this for later')
   await click('tab:profile')
   await page.locator('.profile-link .badge').click()
   await page.locator('#edit').waitFor()
   await click('close')
   for(const role of ['customer','provider']){
-    if(role==='provider'){await click('swap');await click('dismiss-urgent');await click('tab:profile')}
+    if(role==='provider'){await click('swap');await click('tab:profile')}
     await click('modal:delete')
     await page.locator('#sheet[open] #delete-account').waitFor()
     await page.getByText('Keep my account').click()
