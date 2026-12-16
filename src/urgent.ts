@@ -1,6 +1,6 @@
 import { cloudReceipt } from './cloud.ts'
 import { sendPair } from './pair.ts'
-import { canAccept, db, current, notify, save, type Job } from './model.ts'
+import { canAccept, db, current, save, type Job } from './model.ts'
 import { button, icon, esc, categoryName } from './views.ts'
 
 // Keep the alert outside #app so a job update cannot interrupt the countdown.
@@ -70,13 +70,7 @@ export function checkUrgent(){
   if(!job)return
   activeId=job.id
   u.alerted=[job.id,...(u.alerted||[]).filter(id=>db.jobs.some(j=>j.id===id&&eligible(j)))]
-  notify(u,'Emergency request',job.title)
   save()
-  const bell=document.querySelector('[data-act="modal:alerts"]')
-  if(bell){
-    bell.setAttribute('aria-label','Notifications, '+u.unread+' new')
-    if(!bell.querySelector('i'))bell.append(document.createElement('i'))
-  }
   const el=document.createElement('aside')
   el.id='urgent-popup'
   el.setAttribute('role','alert')

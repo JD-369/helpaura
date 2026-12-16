@@ -1,4 +1,5 @@
-import { advanceJob, nextStep, elapsedWork, acknowledge, needsReview, stepNotice, type WorkerStep, type Review } from './journey.ts'
+import { syncNotices, readNotices, phoneAlerts } from './notices.ts'
+import { holdPayment, rateJob, advanceJob, nextStep, elapsedWork, acknowledge, needsReview, stepNotice, type WorkerStep, type Review } from './journey.ts'
 import { workNow, connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced, spring, enterView, lensPosition, moveLens } from './motion.ts'
 import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, forgetLogin, signOutCode } from './otp.ts'
@@ -12,7 +13,7 @@ import { idTypes, weekdays, proofTypes } from './views.ts'
 import { storeProofs, removeProofs, receiveMedia } from './media.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { locations, categories, formatPrice } from './data.ts'
-import { savedPlaces, choosePlace, storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, notify, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
+import { settleRefund, savedPlaces, choosePlace, storageKey, current, migrate, reloadStore, expired, archived, canContact, canAccept, cancelJob, save, db, account, uid, derive, normalize, preview, today, displayDate, removeDeviceProfile, type Account, type Role } from './model.ts'
 import { categoryName, jobDetails, postForm, requestList, refreshQuoteCounts, deliveryText, ui, selected, view, results, sheetView, getJob, categoryRow } from './views.ts'
 
 import { quote, asUnit, billableText, rateTotal, expiration, refundFor } from './pricing.ts'
@@ -105,6 +106,7 @@ function requestTab(show:boolean,page=ui.page==='emergency'?'emergency':'post'){
 }
 function showPosted(id:string){
   ui.posted=id
+  syncNotices()
   const form=root.querySelector<HTMLFormElement>('#post')!
   delete form.dataset.pending
   updateRequests()
@@ -140,6 +142,7 @@ function closeSheet(){
   if(pendingRequestRefresh){pendingRequestRefresh=false;queueMicrotask(updateSession)}
 }
 function render(preserve=false,message=''){
+  syncNotices()
   pendingRequestRefresh=false
   if(preserve&&root.dataset.page===ui.page&&root.querySelector('.request-pager')){
     closeSheet()
@@ -197,8 +200,7 @@ function modal(name:string){
     ui.role=current()?.role||ui.role
   }
   ui.modal=name
-  if(name==='alerts'){ current().unread=0;save();root.querySelector('.round i')?.remove()
-    root.querySelector('[data-act="modal:alerts"]')?.setAttribute('aria-label','Notifications, 0 new') }
+  if(name==='alerts')readNotices()
   stopDismissal()
   sheet.classList.toggle('worker-preview',name==='choose')
   sheet.innerHTML=sheetView()
@@ -233,6 +235,9 @@ function showStart(user?:Account){
   clearTimeout(hideToast)
   toast.textContent=''
   shownMilestones.clear()
+  document.querySelector('#activity-banner')?.remove()
+  if(user)phoneAlerts?.enable()
+  else phoneAlerts?.clear()
   db.session=user?.id||''
   migrate()
   const register=user?.role==='provider'&&!paired&&user.id!=='provider'&&!user.registered
@@ -270,7 +275,7 @@ function promptCustomer(){
   if(!u||u.role!=='customer'||document.hidden||ui.modal||document.querySelector('dialog[open]:not(#job-popup),form[data-pending],.camera-view:not([hidden]),[data-busy]'))return
   for(const j of db.jobs){
     if(j.owner!==u.id||archived(j))continue
-    const name=needsReview(j)?'review':j.arrivalCode?'arrival':''
+    const name=needsReview(j)?'review':j.arrivalCode?'arrival':j.postedAt&&j.assigned&&!j.departed&&!j.testPaid&&j.budget>0?'payment':''
     const key=name+':'+j.id
     if(!name||shownMilestones.has(key))continue
     shownMilestones.add(key)
@@ -298,8 +303,7 @@ async function workerStep(j:Job,step:WorkerStep,code=''){
       try{advanceJob(j,step,code,!paired||solo)}
       catch(e){save();throw e}
       sendPair(step,j.id,step==='start_work'?j.workStartedAt:step==='finish_work'?j.workEndedAt:null)
-      const owner=db.users.find(a=>a.id===j.owner)
-      if(owner)notify(owner,stepNotice[step],j.title)
+
     }
     if(current()!==u)return
     render(true,stepNotice[step])
@@ -311,12 +315,24 @@ async function workerStep(j:Job,step:WorkerStep,code=''){
 }
 async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
   const j=getJob(),u=current()
-  if(!j||archived(j)||expired(j))throw Error('This job is no longer active.')
+  if(!j||expired(j))throw Error('This job is no longer active.')
+  if(form.id==='review-work'){
+    if(j.owner!==u.id||!j.completed||!j.workEndedAt||j.review)throw Error('Feedback unavailable.')
+    const rating=Number(value('rating')),comment=value('comment')
+    if(!Number.isInteger(rating)||rating<1||rating>5)throw Error('Choose a star rating or skip feedback.')
+    const files=inCloud()?await sharedDraft(form):await persistDraft(form)
+    if(!form.isConnected||getJob()?.id!==j.id||current()!==u)return
+    const review={rating,comment,photo:files.photo}
+    if(inCloud())await cloudAction('review',{id:j.id,...review})
+    else{rateJob(getJob()!,review);sendPair('review',j.id,review)}
+    return render(true,'Thanks for your feedback')
+  }
+  if(archived(j))throw Error('This job is no longer active.')
   if(form.id==='test-payment'){
     if(j.owner!==u.id||!canContact(j)||j.testPaid)throw Error('Test payment unavailable.')
-    if(sharedWork)await cloudAction('test_payment',{id:j.id})
+    if(inCloud())await cloudAction('test_payment',{id:j.id})
     else{
-      j.testPaid=true
+      holdPayment(j)
       sendPair('test_payment',j.id)
     }
     return render(true,'Test payment confirmed')
@@ -333,23 +349,13 @@ async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
     }
     return render(true,'Job cancelled')
   }
-  if(j.owner!==u.id||!needsReview(j))throw Error('Only the customer can confirm finished work.')
-  const rating=Number(value('rating')),comment=value('comment')
-  if(!Number.isInteger(rating)||rating<1||rating>5)throw Error('Select a star rating first.')
-  const files=inCloud()?await sharedDraft(form):await persistDraft(form)
-  if(!form.isConnected||getJob()?.id!==j.id||current()!==u)return
-  const review={rating,comment,photo:files.photo}
-  if(inCloud())await cloudAction('review',{id:j.id,...review})
-  else{
-    acknowledge(getJob()!,review)
-    sendPair('review',j.id,review)
-    const worker=db.users.find(a=>a.id===j.assigned)
-    if(worker)notify(worker,'Work confirmed',j.title+' · '+formatPrice(j.budget))
-  }
-  closeSheet()
-  save()
-  updateSession()
-  flash('Completion confirmed · Thank you')
+  if(form.id!=='confirm-work'||j.owner!==u.id||!needsReview(j))throw Error('Only the customer can confirm finished work.')
+  if(inCloud())await cloudAction('confirm_work',{id:j.id})
+  else{acknowledge(j);sendPair('confirm_work',j.id)}
+  if(current()!==u)return
+  render(true,'Work confirmed · Earnings credited')
+  ui.target=j.id
+  modal('rating')
 }
 
 // The thumb must travel from the left edge. A tap on the track cannot end a job.
@@ -542,6 +548,7 @@ function handle(action:string,el:HTMLElement){
         return
       }
       if(job.assigned!==u.id||!u.online||nextStep(job)!==(cmd==='worker-cancel'?'depart':cmd))return
+      if(cmd==='depart'&&!job.testPaid)return flash('Waiting for test payment')
       if(cmd==='arrive')return void workerStep(job,'arrive').catch(e=>flash(e.message))
       return modal(cmd)
     }
@@ -622,8 +629,7 @@ function handle(action:string,el:HTMLElement){
       job.assigned=u.id
       ui.page='bookings';ui.past=false
       sendPair('accept',job.id)
-      const owner=db.users.find(a=>a.id===job.owner)
-      if(owner)notify(owner,'Job accepted',u.name+' · '+job.title)
+
       return render(false,'Job accepted')
     }
     default:return
@@ -632,7 +638,7 @@ function handle(action:string,el:HTMLElement){
 }
 document.addEventListener('click',e=>{
   const target=e.target as HTMLElement
-  if(current()?.role==='provider'||ui.role==='provider'&&ui.page==='login')enableChime()
+  enableChime()
   if(target===sheet||target===jobPopup){
     const box=target.getBoundingClientRect()
     if(e.clientY<box.top||e.clientX<box.left||e.clientX>box.right||e.clientY>box.bottom){
@@ -833,7 +839,7 @@ document.addEventListener('submit',async e=>{
   }
   if(form.dataset.pending)return
   if(mediaPending(form))return error('Finish recording or preparing the photo first.')
-  if(['test-payment','start-journey','verify-arrival','worker-cancel','review-work'].includes(form.id)){
+  if(['confirm-work','test-payment','start-journey','verify-arrival','worker-cancel','review-work'].includes(form.id)){
     const submit=form.querySelector<HTMLButtonElement>('button[type=submit]')!
     form.dataset.pending='yes'
     submit.disabled=true
@@ -897,16 +903,14 @@ document.addEventListener('submit',async e=>{
     const bid=addBid(j,u,Number(value('rate')))
     if(!bid)return error('Check your price. This request may already have a quote from you or be closed.')
     sendPair('bid',j.id,{id:bid.id,rate:bid.rate})
-    const customer=db.users.find(a=>a.id===j.owner)
-    if(customer)notify(customer,'New quote',j.title+' · '+formatPrice(bid.total))
+
     return render(true,'Quote sent')
   }
   if(form.id==='choose'){
     const j=getJob()
     if(!j||j.owner!==u.id||!selectBid(j,ui.bid))return render(true,'This quote is no longer available.')
     sendPair('choose',j.id,ui.bid)
-    const provider=db.users.find(a=>a.id===j.assigned)
-    if(provider)notify(provider,'Quote selected',j.title)
+
     return render(true,'Provider confirmed')
   }
   if(form.id==='chat'){
@@ -981,7 +985,6 @@ document.addEventListener('submit',async e=>{
     }
     if(!cancelJob(j,value('reason')))return error('Enter a cancellation reason.')
     sendPair('cancel',j.id,value('reason'))
-    notify(u,'Booking cancelled',j.title+' · Estimated refund '+formatPrice(j.cancelled!.refund))
     return render(true,'Cancelled · Refund '+formatPrice(j.cancelled!.refund))
   }
   if(form.id==='thread'){
@@ -1029,7 +1032,6 @@ document.addEventListener('submit',async e=>{
       }
       sendPair('post',id,{...job,phone:'',ttl:expiresAt?expiresAt-job.postedAt!:undefined})
       if(direct){
-        notify(u,'Booking requested',p.name+' · '+displayDate(value('date'))+' at '+value('time'))
         ui.page='bookings';ui.past=false;render(false,'Waiting for provider acceptance')
       }else showPosted(id)
     }catch(e){error(e instanceof Error?e.message:'Could not save your request.')}
@@ -1114,7 +1116,13 @@ function updateClock(){
     el.textContent='Expires in '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
   }
 }
+function openInbox(){
+  if(!document.hidden&&current()&&!ui.modal&&!document.querySelector('dialog[open]')&&phoneAlerts?.pending())modal('alerts')
+}
+window.addEventListener('helpaura-inbox',openInbox)
 function checkExpiry(){
+  openInbox()
+  if(db.jobs.some(j=>expired(j)))syncNotices()
   checkUrgent()
   if(pruneExpired()){
     refreshQuoteCounts()
@@ -1216,16 +1224,19 @@ window.addEventListener('storage',e=>{
   updateSession()
 })
 function updateSession(){
+  syncNotices()
   validateCall()
   const active=getJob()
   // A second device may have already advanced the job while a dialog was open.
   const obsolete=ui.modal==='arrival'?!active?.arrivalCode:
     ui.modal==='payment'?!canContact(active)||active?.testPaid:
+    ui.modal==='rating'?!active?.completed||!!active.review:
     ui.modal==='review'?!active||!needsReview(active):
     ui.modal==='cancel'?!active||archived(active)||active.verifiedAt:
     ui.modal==='verify'?!active||nextStep(active)!=='verify':
     ['depart','worker-cancel'].includes(ui.modal)&&(!active||nextStep(active)!=='depart')
   if(obsolete)closeSheet()
+  if(ui.modal&&current())refreshJob()
   queueMicrotask(promptCustomer)
   if(!current()){
     if(!['intro','login'].includes(ui.page))start()
@@ -1243,7 +1254,6 @@ function updateSession(){
     messages.replaceChildren(...updated.querySelector('.messages')!.childNodes)
     const call=updated.querySelector('[data-act^="call:"]')
     if(call&&!sheet.querySelector('[data-act^="call:"]'))sheet.querySelector('#thread')!.after(call)
-    refreshJob()
     refreshMedia()
     messages.scrollTop=messages.scrollHeight
     return
@@ -1355,7 +1365,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
   if(kind==='file')return receiveMedia(id,data)
   if(kind==='post'&&pro&&!job){
     const j=data as Job
-    const item:Job={id,owner:'customer',title:clean(j.title),details:clean(j.details),category:clean(j.category,32),
+    const item:Job={id,postedAt:Date.now(),owner:'customer',title:clean(j.title),details:clean(j.details),category:clean(j.category,32),
       address:clean(j.address,200),phone:clean(j.phone,20),date:'',budget:0,urgent:!!j.urgent,
       photo:mediaId(j.photo),extraPhotos:Array.isArray(j.extraPhotos)?j.extraPhotos.slice(0,maxPhotos-1).map(mediaId).filter((v):v is string=>!!v):undefined,
       voice:mediaId(j.voice),providerId:clean(j.providerId,12)||undefined}
@@ -1378,12 +1388,18 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     db.jobs.unshift(item)
     if(item.urgent)sendPair('alert',item.id,'received')
   }else{
-    if(!job||expired(job)||archived(job))return
+    if(!job||expired(job))return
+    if(pro&&kind==='review'&&job.completed&&!job.review){
+      const r=data as Review
+      if(!r||!Number.isInteger(r.rating)||r.rating<1||r.rating>5)return
+      rateJob(job,{rating:r.rating,comment:clean(r.comment),photo:mediaId(r.photo)})
+      return updateSession()
+    }
+    if(archived(job))return
     if(kind==='bid'&&!pro&&canQuote(job)){
       const b=data as {id:string,rate:number}
       const partner=db.users.find(u=>u.id==='provider')!
       if(!mediaId(b.id)||!addBid(job,partner,b.rate,b.id))return
-      notify(user,'New quote',job.title)
       return updateSession()
     }
     if(kind==='choose'&&pro&&typeof data==='string'&&selectBid(job,data)){
@@ -1391,7 +1407,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       ui.page='bookings';ui.past=false
     }
     else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned)job.assigned='provider'
-    else if(kind==='test_payment'&&pro&&job.assigned===db.session)job.testPaid=true
+    else if(kind==='test_payment'&&pro&&job.assigned===db.session&&!job.testPaid&&!job.departed)holdPayment(job)
     else if(kind==='worker_cancel'&&!pro&&nextStep(job)==='depart'&&clean(data)){
       job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,false)}
     }else if(kind==='cancel'&&pro&&!job.verifiedAt&&clean(data)){
@@ -1412,11 +1428,8 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
     }else if(pro&&nextStep(job)==='verify'&&kind==='wrong_code'){
       if(ui.modal==='verify'&&ui.target===id)sheet.querySelector('.error')!.textContent=clean(data,120)
       return
-    }else if(pro&&kind==='review'&&needsReview(job)){
-      const r=data as Review
-      if(!r||!Number.isInteger(r.rating)||r.rating<1||r.rating>5)return
-      acknowledge(job,{rating:r.rating,comment:clean(r.comment),photo:mediaId(r.photo)})
-      notify(user,'Work confirmed',job.title+' · '+formatPrice(job.budget))
+    }else if(pro&&kind==='confirm_work'&&needsReview(job)){
+      acknowledge(job)
     }else if(kind==='message'&&canContact(job)){
       const m=data as {text:string,voice?:string}
       const sender=pro?'customer':'provider', text=clean(m.text)
@@ -1426,7 +1439,7 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       void receiveSignal(data as Signal)
       return
     }else return
-    if(!pro&&kind!=='message')notify(user,job.cancelled?'Job cancelled':stepNotice[kind as WorkerStep]||'Job accepted',job.title)
+    settleRefund(job)
   }
   updateSession()
 }

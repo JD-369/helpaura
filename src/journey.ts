@@ -2,6 +2,7 @@ import { archived, db, today, type Job } from './model.ts'
 
 export type Review={rating:number,comment:string,photo?:string}
 export type Journey={
+  wallet?:{state:'held'|'refunded'|'released',amount:number,heldAt?:number,releasedAt?:number,refundedAt?:number,refund?:number,deduction?:number}
   arrivedAt?:number,arrivalCode?:string,attempts?:number,retryAt?:number,
   verifiedAt?:number,workStartedAt?:number,workEndedAt?:number,review?:Review
 }
@@ -27,7 +28,10 @@ export const stepNotice:Record<WorkerStep,string>={
 // Used only by the local demos. The signed-in and role-code pilots validate in PostgreSQL.
 export function advanceJob(j:Job,step:WorkerStep,code='',issueCode=true,now=Date.now()){
   if(step!==nextStep(j))throw Error('The job status changed. Check the booking again.')
-  if(step==='depart')j.departed=now
+  if(step==='depart'){
+    if(!j.testPaid)throw Error('Waiting for the customer’s test payment.')
+    j.departed=now
+  }
   if(step==='arrive'){
     j.arrivedAt=now
     if(issueCode)j.arrivalCode=String(crypto.getRandomValues(new Uint32Array(1))[0]%10000).padStart(4,'0')
@@ -48,10 +52,19 @@ export function advanceJob(j:Job,step:WorkerStep,code='',issueCode=true,now=Date
   }
   if(step==='finish_work')j.workEndedAt=Math.max(now,j.workStartedAt!)
 }
-export function acknowledge(j:Job,review:Review){
-  if(!needsReview(j)||!Number.isInteger(review.rating)||review.rating<1||review.rating>5||review.comment.length>600)
-    throw Error('A rating from 1 to 5 is required to confirm finished work.')
-  j.review=review
+export function holdPayment(j:Job){
+  if(!j.assigned||j.testPaid||j.departed||archived(j)||!(j.budget>0))throw Error('Payment unavailable.')
+  j.testPaid=true
+  j.wallet={state:'held',heldAt:Date.now(),amount:j.budget}
+}
+export function acknowledge(j:Job){
+  if(!needsReview(j))throw Error('This job cannot be confirmed.')
   j.completedAt=Date.now()
   j.completed=today()
+  if(j.testPaid)j.wallet={...j.wallet,state:'released',amount:j.budget,releasedAt:j.completedAt}
+}
+export function rateJob(j:Job,review:Review){
+  if(!j.completed||!j.workEndedAt||j.review||!Number.isInteger(review.rating)||review.rating<1||review.rating>5||review.comment.length>600)
+    throw Error('Choose a star rating or skip feedback.')
+  j.review=review
 }

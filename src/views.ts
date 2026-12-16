@@ -2,7 +2,7 @@ import { nextStep, needsReview, elapsedWork } from './journey.ts'
 import { workNow, workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
-import { maxPhotos } from './media.ts'
+import { maxPhotos, voicePlayer } from './media.ts'
 import { canQuote, savedPlaces } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
@@ -132,7 +132,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.22</p></main>`
+      <p class="note">HelpAura 1.23</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -370,13 +370,13 @@ function editProfile(){
 }
 const mediaTag=(id?:string,photo=false)=>!id?'':photo?
   `<img class="attached" alt="Issue photo" data-media="${esc(id)}">`:
-  `<audio controls preload="metadata" aria-label="Voice note" data-media="${esc(id)}"></audio>`
+  voicePlayer(esc(id))
 function contactButtons(j:Job){
-  if(inCloud()&&!sharedWork)return button('thread:'+j.id,icon('MessageCircle',17)+' Chat','line link')
+  const textOnly=inCloud()&&!sharedWork
   const call=j.testPaid
-    ?solo?'<small>Test paid · Calls need two devices</small>':button('call:'+j.id,icon('Phone',17)+' Call in app','line')
-    :j.owner===db.session?button('payment:'+j.id,'Test payment','line'):'<small>Calls unlock after test payment</small>'
-  return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+' Chat & voice','line')}${call}</div>`
+    ?textOnly?'':solo?'<small>Test paid · Calls need two devices</small>':button('call:'+j.id,icon('Phone',17)+' Call in app','line')
+    :j.departed?'':j.owner===db.session?button('payment:'+j.id,'Test payment','line'):'<small>Awaiting test payment</small>'
+  return `<div class="pair contact">${button('thread:'+j.id,icon('MessageCircle',17)+(textOnly?' Chat':' Chat & voice'),'line')}${call}</div>`
 }
 function thread(j:Job){
   return `<small>${esc(j.title)} · ${jobStatus(j)}</small>
@@ -451,7 +451,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.22</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.23</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -609,7 +609,7 @@ function customerCode(j:Job){
 function workPanel(j:Job,pro:boolean){
   if(!j.assigned||j.cancelled)return ''
   if(j.completed){
-    if(!j.review)return ''
+    if(!j.review)return j.workEndedAt?`<section class="stack job-progress">${workDuration(j)}<strong>Customer confirmed completion</strong></section>`:''
     return `<section class="stack job-progress">${workDuration(j)}
       <strong class="line">${icon('Star',18,'gold fill')} ${j.review.rating} / 5 · Customer confirmed</strong>
       ${j.review.comment?`<p>${esc(j.review.comment)}</p>`:''}
@@ -618,11 +618,12 @@ function workPanel(j:Job,pro:boolean){
   let content=''
   if(needsReview(j))content=workDuration(j)+(pro?
     '<small>Earnings are pending until the customer confirms the work.</small>':
-    button('review:'+j.id,'Review and confirm','primary yellow wide'))
+    button('review:'+j.id,'Confirm work','primary yellow wide'))
   else switch(nextStep(j)){
     case 'depart':
       if(pro)content=`<div class="journey-actions">${button('worker-cancel:'+j.id,'Cancel','primary outline danger')}
-        ${button('depart:'+j.id,icon('MapPin',17)+' Start journey','primary yellow')}</div>`
+        ${button('depart:'+j.id,icon('MapPin',17)+' Start journey','primary yellow','',j.testPaid?'':'disabled')}</div>
+        ${j.testPaid?'':'<small>The customer must complete test payment before you can leave.</small>'}`
       break
     case 'arrive':
       content=pro?button('arrive:'+j.id,'I’ve arrived','primary yellow wide'):'<small>Your arrival code will appear here when the worker arrives.</small>'
@@ -645,16 +646,16 @@ function reviewForm(j:Job){
   return `<form id="review-work">
     <div><h3>${esc(j.title)}</h3><small>${esc(providerName(j))} · ${formatPrice(j.budget)}</small></div>
     ${workDuration(j)}
-    <fieldset class="review-stars"><legend>Rate the work (required)</legend>
+    <fieldset class="review-stars"><legend>Rate the work</legend>
       <div>${[1,2,3,4,5].map(n=>`<label><input type="radio" name="rating" required value="${n}" aria-label="${n} ${n===1?'star':'stars'}">${icon('Star',29)}</label>`).join('')}</div>
     </fieldset>
     <label>Comment (optional)<textarea rows="2" name="comment" maxlength="600" placeholder="How did the work go?"></textarea></label>
     ${inCloud()&&!sharedWork?'':photoInput('Review photo (optional)')}
-    <small>Confirm only if the work is complete. This adds ${formatPrice(j.budget)} to the worker’s earnings. Your feedback is shared with the worker.</small>
-    ${submit('Confirm completion','yellow')}${button('close','Not finished yet','link center')}</form>`
+    <small>Feedback is optional. The worker has already been credited.</small>
+    ${submit('Send rating','yellow')}${button('close','Skip','link center')}</form>`
 }
 // A stable display reference for both participants. All operations still use the full ID.
-function bookingRef(id:string){
+export function bookingRef(id:string){
   let hash=2166136261
   for(const c of id)hash=Math.imul(hash^c.charCodeAt(0),16777619)
   return 'HA-'+String((hash>>>0)%1000000).padStart(6,'0')
@@ -718,12 +719,13 @@ export function jobDetails(j:Job,pro:boolean){
   Address <span>${esc(j.address)}</span></div>
   ${j.cancelled?`<div class="policy stack"><strong>${esc(j.cancelled.reason)}</strong>Estimated refund ${formatPrice(j.cancelled.refund)} · Deduction ${formatPrice(j.cancelled.deduction)}</div>`:''}
   ${pro||!j.urgent?quoteList(j,pro):''}
+  ${j.testPaid?`<small class="wallet-note">${icon('CircleCheck',16)} Test wallet · ${j.cancelled?formatPrice(j.cancelled.refund)+' refunded':formatPrice(j.budget)+(j.completed?' released to worker':' held by HelpAura')}</small>`:''}
   ${canContact(j)?contactButtons(j):''}
   <div class="row border"><strong>${j.assigned&&!j.cancelled?'Agreed price · ':!direct&&!j.assigned&&j.budget?'Budget · ':''}${j.budget?formatPrice(j.budget):j.cancelled?'Cancelled':j.quotes?.length?(pro?'Quote sent':'Awaiting selection'):'Quote pending'}</strong>${action}</div></div>`
 }
 function ledger(){
   const u=current()
-  const entries=db.jobs.filter(j=>j.assigned===u.id&&j.completed&&!j.cancelled&&(!j.workEndedAt||j.review))
+  const entries=db.jobs.filter(j=>j.assigned===u.id&&j.completed&&!j.cancelled)
     .map(j=>({title:j.title,date:/^\d{4}-/.test(j.completed!)?j.completed!:today(new Date(j.completed!)),at:j.completedAt||0,amount:j.budget,rating:j.review?.rating,sample:j.owner==='sample'||(j.owner==='customer'&&!j.postedAt&&!paired)}))
     .sort((a,b)=>b.date.localeCompare(a.date)||b.at-a.at)
   const sum=(list:typeof entries)=>Math.round(list.reduce((n,e)=>n+e.amount,0)*100)/100
@@ -877,7 +879,7 @@ export function sheetView(){
     }
     case 'alerts':
       title='Notifications'
-      body=u.notices.map(n=>`<article class="notice"><div class="row"><strong>${esc(n.title)}</strong><small>${n.time}</small></div><p>${esc(n.body)}</p></article>`).join('')||empty('You’re all caught up.')
+      body=u.notices.map(n=>`<article class="notice"><div class="row"><strong>${esc(n.title)}</strong><small>${esc(n.time)}</small></div><p>${esc(n.body)}</p></article>`).join('')||empty('You’re all caught up.')
       break
     case 'categories':title='Other categories';body=extras();break
     case 'edit':title='Edit profile';body=editProfile();break
@@ -919,10 +921,11 @@ export function sheetView(){
     }
     case 'payment':{
       const j=getJob()!
-      title='Confirm test payment?'
+      title='Test payment'
       body=`<form id="test-payment"><h3>${esc(j.title)}</h3>
-        <strong>${j.budget?formatPrice(j.budget):'Rate on request'}</strong>
-        <p>Simulation only. No money will be charged. This unlocks in-app calls for this booking. Worker earnings still require your confirmation after the work is finished.</p>
+        <small>${bookingRef(j.id)} · ${esc(providerName(j))}</small>
+        <div class="test-balance"><small>Amount to pay</small><strong>${formatPrice(j.budget)}</strong><span>Simulation only. No money will be charged.</span></div>
+        <p>HelpAura holds your test payment in the company wallet. The worker can then start the journey. Confirm the finished work to release the amount to the worker.</p>
         ${submit('Confirm test payment','yellow')}${button('close','Go back','link center')}</form>`
       break
     }
@@ -953,6 +956,13 @@ export function sheetView(){
       break
     case 'review':
       title='Is the work complete?'
+      body=`<form id="confirm-work"><h3>${esc(getJob()!.title)}</h3>
+        ${workDuration(getJob()!)}
+        <p>Confirm only when the work is finished. This credits ${formatPrice(getJob()!.budget)} to the worker’s test earnings.</p>
+        ${submit('Confirm completion','yellow')}${button('close','Not finished yet','link center')}</form>`
+      break
+    case 'rating':
+      title='How was the work?'
       body=reviewForm(getJob()!)
       break
     case 'cancel':

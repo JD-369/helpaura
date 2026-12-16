@@ -31,6 +31,7 @@ import java.io.InputStreamReader;
 public final class MainActivity extends Activity {
     private static final String PAGE = "https://appassets.androidplatform.net/index.html";
     private WebView web;
+    private BookingAlerts bookingAlerts;
     private WifiExchange exchange;
 
     private java.net.InetAddress wifiAddress() {
@@ -133,6 +134,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (bookingAlerts != null) bookingAlerts.handle(intent);
         notifyAuth();
     }
     private PermissionRequest pendingCapture;
@@ -227,6 +229,8 @@ public final class MainActivity extends Activity {
             });
         }
         web = new WebView(this);
+        bookingAlerts = new BookingAlerts(this, web, PAGE);
+        web.addJavascriptInterface(bookingAlerts, "HelpAuraAlerts");
         web.addJavascriptInterface(new Object() {
             @android.webkit.JavascriptInterface public void alertWorker() {
                 runOnUiThread(() -> {
@@ -359,6 +363,7 @@ public final class MainActivity extends Activity {
         if (pendingCapture != null) pendingCapture.deny();
         resolvePosition(false);
         stopExchange();
+        bookingAlerts.stopRing();
         web.destroy();
         super.onDestroy();
     }

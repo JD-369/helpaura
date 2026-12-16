@@ -73,7 +73,7 @@ async function test(width,height,full){
   await check()
   assert.ok(Math.abs((await page.locator('#sheet').boundingBox()).height-height/2)<2)
   await click('close')
-  await details.getByText('View Anil K.').click();await send();await click('close-job')
+  await details.getByText('View Anil K.').click();await send();await page.locator('#test-payment [type=submit]').click();await click('close-job')
   await click('tab:emergency');await fill('title','Sample leak')
   await fill('address','Test street');await fill('phone','1234567890');await send();await contains('Priority request saved')
   await click('tab:profile');await click('logout');await click('confirm-logout');await click('role:provider');await click('demo')

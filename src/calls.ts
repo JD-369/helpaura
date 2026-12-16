@@ -1,3 +1,4 @@
+import { phoneAlerts, callNotice } from './notices.ts'
 import { sendPair } from './pair.ts'
 import { cloudAction } from './cloud.ts'
 import { db, sharedWork, paired, uid, canContact, providerName, type Job } from './model.ts'
@@ -7,7 +8,7 @@ import { stopRecording } from './media.ts'
 export type Signal={type:'ring'|'accept'|'sdp'|'ice'|'end',id:string,job:string,from:string,to:string,
   description?:RTCSessionDescriptionInit,candidate?:RTCIceCandidateInit}
 type Session={id:string,job:string,from:string,to:string,pc?:RTCPeerConnection,
-  audio?:MediaStream,ice:RTCIceCandidateInit[],timer:number,connected?:number,phase:string}
+  audio?:MediaStream,ice:RTCIceCandidateInit[],silence?:()=>void,timer:number,connected?:number,phase:string}
 const callBox=document.querySelector<HTMLDialogElement>('#call')!
 const localLine=typeof BroadcastChannel!=='undefined'?new BroadcastChannel('hepaura-calls'):null
 let line:Session|undefined
@@ -27,7 +28,35 @@ function statusText(text:string){
   const status=callBox.querySelector('.call-status')
   if(status)status.textContent=text
 }
+// A short rising phrase for incoming calls and a double ringback for the caller.
+function startRinging(incoming:boolean){
+  try{
+    const ctx=new AudioContext()
+    void ctx.resume().catch(()=>{})
+    const play=(at:number,hz:number,duration:number)=>{
+      const tone=ctx.createOscillator(),gain=ctx.createGain()
+      tone.frequency.value=hz
+      gain.gain.setValueAtTime(0,at)
+      gain.gain.linearRampToValueAtTime(incoming ? .115 : .055,at+.025)
+      gain.gain.setValueAtTime(incoming ? .115 : .055,at+duration*.62)
+      gain.gain.exponentialRampToValueAtTime(.0001,at+duration)
+      tone.connect(gain).connect(ctx.destination)
+      tone.start(at);tone.stop(at+duration)
+    }
+    for(let t=ctx.currentTime,end=t+30;t<end;t+=incoming?2.8:3.6){
+      if(incoming)[523,659,784,1047,784].forEach((hz,i)=>play(t+i*.18,hz,.32))
+      else for(const hz of [425,450]){play(t,hz,.36);play(t+.58,hz,.36)}
+    }
+    return ()=>{void ctx.close().catch(()=>{})}
+  }catch{return undefined}
+}
+function silenceRing(c:Session){
+  c.silence?.()
+  c.silence=undefined
+  phoneAlerts?.stopRing()
+}
 function dispose(c:Session){
+  silenceRing(c)
   clearTimeout(c.timer)
   c.audio?.getTracks().forEach(t=>t.stop())
   c.pc?.close()
@@ -38,6 +67,8 @@ export function endCall(reason='',remote=false){
   line=undefined
   if(c){
     if(!remote)signal(c,'end')
+    const j=db.jobs.find(x=>x.id===c.job)
+    if(j&&db.session===c.from&&c.phase==='incoming'&&(remote||reason))callNotice(j,c.id+'-missed','Missed call')
     dispose(c)
   }
   if(reason&&callBox.open){
@@ -55,6 +86,8 @@ function openLine(j:Job,incoming?:Signal){
   const c:Session={job:j.id,id:incoming?.id||uid(),from:db.session,to:j.owner===db.session?j.assigned!:j.owner,
     ice:[],timer:0,phase:incoming?'incoming':'ringing'}
   line=c
+  c.silence=startRinging(!!incoming)
+  if(incoming)callNotice(j,c.id,'Incoming call',true)
   callBox.innerHTML=`<div class="call-icon">${icon('Phone',32)}</div><h2>${esc(callLabel(j))}</h2>
     <p class="call-status" role="status">${incoming?'Incoming audio call':'Calling…'}</p>
     <audio autoplay playsinline></audio>
@@ -76,6 +109,7 @@ export function callJob(id:string){
 }
 async function connect(c:Session,caller:boolean){
   if(line!==c||c.pc||c.phase==='connecting')return
+  silenceRing(c)
   c.phase='connecting'
   statusText('Connecting audio…')
   try{

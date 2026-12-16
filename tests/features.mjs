@@ -88,7 +88,7 @@ try{
     await row.locator('.job-summary').click()
   }
   await job(p).locator('img[src]').nth(1).waitFor()
-  await job(p).locator('audio[src]').waitFor()
+  await job(p).locator('.note-player').waitFor()
   assert.equal(await job(c).locator('.contact').count(),0)
   await job(p).getByText('Send quote').click()
   await p.locator('#bid [name=rate]').fill('350')

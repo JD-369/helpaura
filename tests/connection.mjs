@@ -48,6 +48,7 @@ try{
   await single.locator('[data-delivery]').filter({hasText:'Worker opened'}).waitFor()
   await single.getByText('View Demo Provider').click()
   await single.locator('#choose button[type=submit]').click()
+  await single.locator('#test-payment [type=submit]').click()
   await tap(single,'close-job');await tap(single,'swap')
   await tap(single,'tab:bookings')
   await finishJob(single,single,'Burst pipe',true)

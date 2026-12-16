@@ -1,3 +1,4 @@
+import { phoneAlerts, syncNotices } from './notices.ts'
 import { workSession, refreshBearer } from './otp.ts'
 import { receiveSignal, type Signal } from './calls.ts'
 import { asUnit } from './pricing.ts'
@@ -140,6 +141,7 @@ export function cloudAction(action:string,payload:object={}){
     if(sendPortrait)config.sentPortrait=portrait
     if(action==='signal')return false
     const changed=applySnapshot(snapshot)
+    if(changed)syncNotices()
     for(const item of snapshot.signals||[]){
       if(config!==connection)break
       config.signalSeq=item.seq
@@ -165,7 +167,7 @@ export function connectWork(refresh:()=>void){
   if(user.role==='provider')user.online=false
   async function poll(){
     if(config!==connection)return
-    if(!document.hidden){
+    if(!document.hidden||phoneAlerts?.allowed()){
       try{
         if(await cloudAction('sync'))refresh()
       }catch(e){
@@ -198,7 +200,7 @@ export async function connectCloud(form:HTMLFormElement,role:Role,refresh:()=>vo
   applySnapshot(initial)
   async function poll(){
     if(config!==connection)return
-    if(!document.hidden){
+    if(!document.hidden||phoneAlerts?.allowed()){
       try{if(await cloudAction('sync'))refresh()}
       catch{cloudStatus('Sync paused · Retrying…')}
     }

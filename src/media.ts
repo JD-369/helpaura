@@ -100,15 +100,48 @@ export function deleteMedia(jobs:Job[]){
   if(paired){ids.forEach(id=>temporary.delete(id!));return}
   if(ids.length)void mediaTransaction(store=>ids.forEach(id=>store.delete(id!))).catch(()=>{})
 }
+export function voicePlayer(id=''){
+  return `<span class="note-player"><button type="button" aria-label="Play voice note">▶</button>
+    <progress value="0" max="1" aria-label="Voice note progress"></progress><time>0:00</time>
+    <audio preload="auto" hidden controlslist="nodownload noplaybackrate noremoteplayback" ${id?'data-media="'+id+'"':''}></audio></span>`
+}
+function bindVoice(audio:HTMLAudioElement,blob:Blob){
+  const player=audio.closest('.note-player')!
+  const clock=player.querySelector('time')!,progress=player.querySelector('progress')!
+  const toggle=player.querySelector('button')!
+  let seconds=0
+  const valid=(v:number)=>Number.isFinite(v)&&v>0&&v<=65
+  function update(){
+    const position=valid(audio.currentTime)?audio.currentTime:0
+    const total=seconds||(valid(audio.duration)?audio.duration:0)
+    const time=audio.paused&&!position||audio.ended?Math.ceil(total):Math.floor(position)
+    clock.textContent=Math.floor(time/60)+':'+String(time%60).padStart(2,'0')
+    progress.value=total&&!audio.ended?Math.min(1,position/total):0
+    toggle.textContent=audio.paused?'▶':'Ⅱ'
+    toggle.setAttribute('aria-label',audio.paused?'Play voice note':'Pause voice note')
+  }
+  for(const event of ['play','pause','timeupdate','durationchange','ended'])audio.addEventListener(event,update)
+  toggle.onclick=()=>{
+    if(!audio.paused)return audio.pause()
+    for(const other of document.querySelectorAll<HTMLAudioElement>('.note-player audio'))if(other!==audio)other.pause()
+    void audio.play().catch(()=>{clock.textContent='Unavailable'})
+  }
+  audio.oncontextmenu=e=>e.preventDefault()
+  // MediaRecorder WebM streams often have no reliable duration in their container.
+  // Decode a bounded voice note and use the actual sample count instead.
+  void blob.arrayBuffer().then(bytes=>new OfflineAudioContext(1,1,16000).decodeAudioData(bytes))
+    .then(decoded=>{if(valid(decoded.duration)){seconds=decoded.duration;update()}}).catch(()=>update())
+}
 const urls=new Map<Element,string>()
 function attach(el:HTMLMediaElement|HTMLImageElement,blob:Blob){
   if(!el.isConnected)return
   const url=URL.createObjectURL(blob)
   urls.set(el,url)
+  if(el instanceof HTMLAudioElement)bindVoice(el,blob)
   el.src=url
 }
 export function refreshMedia(){
-  for(const [el,url] of urls)if(!el.isConnected){URL.revokeObjectURL(url);urls.delete(el)}
+  for(const [el,url] of urls)if(!el.isConnected){if(el instanceof HTMLAudioElement)el.pause();URL.revokeObjectURL(url);urls.delete(el)}
   document.querySelectorAll<HTMLMediaElement|HTMLImageElement>('[data-media]:not([data-ready])').forEach(async el=>{
     el.dataset.ready='yes'
     try{
@@ -157,7 +190,7 @@ export function previewDraft(form:HTMLFormElement,kind:'photo'|'voice'){
   }
   if(upload)upload.hidden=!!file
   if(file){
-    area.innerHTML=(kind==='photo'?'<img alt="Issue preview" class="attached">':'<audio controls aria-label="Review recording"></audio>')+
+    area.innerHTML=(kind==='photo'?'<img alt="Issue preview" class="attached">':voicePlayer())+
       button('discard:'+kind,icon('Trash2',15)+' Remove','line danger')
     attach(area.querySelector<HTMLMediaElement|HTMLImageElement>('img,audio')!,file)
   }

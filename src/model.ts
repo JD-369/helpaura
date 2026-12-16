@@ -16,7 +16,7 @@ export type Account = {
   about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
   temporarySession?:boolean, verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
   addresses?:{city:string,address:string}[], city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
-  unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
+  activity?:Record<string,string[]>, unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
 export function savedPlaces(u:Account){
   const places=u.addresses||[]
@@ -155,9 +155,12 @@ export function cancelJob(j:Job,reason:string){
   if(byWorker?!!j.departed:j.owner!==db.session)return false
   delete j.arrivalCode
   j.cancelled={reason:reason.trim(),at:Date.now(),...refundFor(j.budget,!!j.departed)}
-  const other=db.users.find(a=>a.id===(byWorker?j.owner:j.assigned))
-  if(other)notify(other,'Cancelled',j.title+' · '+reason)
+  settleRefund(j)
   return true
+}
+export function settleRefund(j:Job){
+  if(j.testPaid&&j.cancelled)j.wallet={...j.wallet,state:'refunded',amount:j.budget,refundedAt:j.cancelled.at,
+    refund:j.cancelled.refund,deduction:j.cancelled.deduction}
 }
 export const current=()=>db.users.find(u=>u.id===db.session)!
 export function preview(role:Role){
@@ -174,16 +177,12 @@ export function removeDeviceProfile(u:Account){
   for(const j of db.jobs){
     if(j.quotes)j.quotes=j.quotes.filter(q=>q.provider!==u.id)
     if(j.assigned===u.id&&!j.cancelled){
-      delete j.selectedQuote;delete j.assigned;delete j.departed;delete j.started;delete j.messages
+      delete j.wallet;delete j.testPaid;delete j.selectedQuote;delete j.assigned;delete j.departed;delete j.started;delete j.messages
       delete j.arrivedAt;delete j.arrivalCode;delete j.attempts;delete j.retryAt
       delete j.verifiedAt;delete j.workStartedAt;delete j.workEndedAt
     }
   }
   db.session=''
-}
-export function notify(user:Account,title:string,body:string){
-  user.notices.unshift({id:uid(),title,body,time:new Date().toLocaleDateString('en-IN')})
-  user.unread++
 }
 export function today(date=new Date()){
   return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-')
@@ -203,7 +202,7 @@ export async function derive(password:string,salt:string){
 export function jobStatus(job:Job){
   if(job.cancelled)return 'Cancelled'
   if(job.completed)return 'Completed'
-  if(job.workEndedAt)return 'Awaiting review'
+  if(job.workEndedAt)return 'Awaiting confirmation'
   if(job.workStartedAt)return 'In progress'
   if(job.verifiedAt)return 'Verified'
   if(job.arrivedAt)return 'At site'

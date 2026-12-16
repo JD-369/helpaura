@@ -16,12 +16,18 @@ export async function communication(c,p){
     const row=page.locator('article.job').filter({hasText:/Fix fence|Plumber service/}).first().locator('.job-summary')
     if(!await job(page).isVisible())await row.click()
   }
+  await c.locator('#test-payment').getByText('Go back').click()
+  assert.ok(await job(p).getByText('Start journey').isDisabled())
   await job(c).getByText('Chat & voice').click()
   await recording();await submit('thread')
-  await c.locator('.messages audio[src]').waitFor()
+  await c.locator('.messages .note-player').waitFor()
   await job(p).getByText('Chat & voice').click()
-  await p.locator('.messages audio[src]').waitFor()
+  await p.locator('.messages .note-player').waitFor()
   for(const side of [p,c]){
+    await side.waitForFunction(()=>/^0:0[1-5]$/.test(document.querySelector('.messages time')?.textContent))
+    assert.equal(await side.locator('.messages audio[controls]').count(),0)
+    await side.locator('.messages [aria-label="Play voice note"]').click()
+    await side.waitForFunction(()=>document.querySelector('.messages audio')?.ended)
     await side.locator('#thread input').fill('oiuyytrrew')
     await side.locator('#thread button[type=submit]').click()
     await side.locator('#thread .error').filter({hasText:'Phone numbers'}).waitFor()
@@ -34,10 +40,16 @@ export async function communication(c,p){
   await p.locator('#sheet').getByText('Call in app').waitFor()
   await act(p,'close')
   await job(p).getByText('Call in app').waitFor()
+  for(const page of [c,p])await page.evaluate(()=>{
+    window.ringing=[]
+    const start=OscillatorNode.prototype.start
+    OscillatorNode.prototype.start=function(t){window.ringing.push({hz:this.frequency.value,ctx:this.context});return start.call(this,t)}
+  })
   await job(c).getByText('Call in app').click()
   await p.locator('[data-phone=answer]').click()
   for(const page of [c,p]){
     await page.locator('.call-status').filter({hasText:'Connected'}).waitFor()
+    assert.ok(await page.evaluate(hz=>window.ringing.some(t=>t.hz===hz&&t.ctx.state==='closed'),page===c?425:1047))
     await page.waitForFunction(()=>document.querySelector('#call audio')?.srcObject?.getAudioTracks()[0]?.readyState==='live')
   }
   await p.locator('[data-phone=mute]').click()

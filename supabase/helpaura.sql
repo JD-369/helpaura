@@ -94,7 +94,7 @@ begin
     changed:=true;
   else
     select body into j from helpaura_private.jobs where test_id=room.id and id=jid;
-    if j is null or j ? 'completed' or j ? 'cancelled'
+    if j is null or (j ? 'completed' and p_action<>'review') or j ? 'cancelled'
       or (not (j ? 'assigned') and (j->>'expiresAt')::bigint<=ts)
       or (worker and not room.online) then raise exception 'Job unavailable'; end if;
     if worker and p_action='alert' and j->>'urgent'='true' and not (j ? 'assigned')
@@ -116,7 +116,7 @@ begin
       if j ? 'schedule' then j:=jsonb_set(j,'{schedule,rate}',j#>'{quotes,0,rate}'); end if;
     elsif worker and p_action='accept' and j ? 'providerId' and not (j ? 'assigned') then
       j:=j||'{"assigned":"provider"}'::jsonb;
-    elsif worker and p_action='depart' and j ? 'assigned' and not (j ? 'departed') then
+    elsif worker and p_action='depart' and j ? 'assigned' and j->>'testPaid'='true' and not (j ? 'departed') then
       j:=j||jsonb_build_object('departed',ts);
     elsif worker and p_action='arrive' and j ? 'departed' and not (j ? 'arrivedAt') then
       -- Keep the challenge on this job. Only the customer projection includes it.
@@ -142,10 +142,21 @@ begin
       j:=j||jsonb_build_object('workStartedAt',ts);
     elsif worker and p_action='finish_work' and j ? 'workStartedAt' and not (j ? 'workEndedAt') then
       j:=j||jsonb_build_object('workEndedAt',greatest(ts,(j->>'workStartedAt')::bigint));
-    elsif not worker and p_action='review' and j ? 'workEndedAt'
+    elsif not worker and p_action='test_payment' and j ? 'assigned'
+      and not (j ?| array['testPaid','departed']) and (j->>'budget')::numeric>0 then
+      -- The locked booking is the ledger entry. Never accept a client-supplied amount.
+      j:=j||jsonb_build_object('testPaid',true,'wallet',jsonb_build_object(
+        'amount',j->'budget','heldAt',ts,'state','held'));
+    elsif not worker and p_action='confirm_work' and j ? 'workEndedAt' then
+      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'));
+      if j->>'testPaid'='true' then
+        j:=j||jsonb_build_object('wallet',coalesce(j->'wallet','{}')||jsonb_build_object(
+          'amount',j->'budget','state','released','releasedAt',ts));
+      end if;
+    elsif not worker and p_action='review' and j ? 'completed' and j ? 'workEndedAt' and not (j ? 'review')
       and p_payload->>'rating' ~ '^[1-5]$' and length(coalesce(p_payload->>'comment',''))<=600 then
-      j:=j||jsonb_build_object('completedAt',ts,'completed',to_char(now() at time zone 'Asia/Kolkata','YYYY-MM-DD'),
-        'review',jsonb_build_object('rating',(p_payload->>'rating')::int,'comment',trim(coalesce(p_payload->>'comment',''))));
+      j:=j||jsonb_build_object('review',jsonb_build_object('rating',(p_payload->>'rating')::int,
+        'comment',trim(coalesce(p_payload->>'comment',''))));
     elsif worker and p_action='worker_cancel' and j ? 'assigned' and not (j ? 'departed')
       and length(trim(p_payload->>'reason')) between 1 and 240 then
       j:=j||jsonb_build_object('cancelled',jsonb_build_object('reason',trim(p_payload->>'reason'),'at',ts,
@@ -162,6 +173,11 @@ begin
       j:=j||jsonb_build_object('messages',coalesce(j->'messages','[]'::jsonb)||
         jsonb_build_array(jsonb_build_object('sender',p_role,'text',p_payload->>'text')));
     else raise exception 'Action unavailable or status changed'; end if;
+    if j ? 'cancelled' and j->>'testPaid'='true' then
+      j:=j||jsonb_build_object('wallet',coalesce(j->'wallet','{}')||jsonb_build_object(
+        'amount',j->'budget','state','refunded','refundedAt',ts,
+        'refund',j#>'{cancelled,refund}','deduction',j#>'{cancelled,deduction}'));
+    end if;
     update helpaura_private.jobs set body=j where test_id=room.id and id=jid;
     changed:=true;
   end if;
