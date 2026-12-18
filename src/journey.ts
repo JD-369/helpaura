@@ -33,6 +33,7 @@ export function advanceJob(j:Job,step:WorkerStep,code='',issueCode=true,now=Date
     j.departed=now
   }
   if(step==='arrive'){
+    delete j.pin;delete j.trip
     j.arrivedAt=now
     if(issueCode)j.arrivalCode=String(crypto.getRandomValues(new Uint32Array(1))[0]%10000).padStart(4,'0')
   }

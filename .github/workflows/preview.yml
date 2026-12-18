@@ -2,7 +2,7 @@ name: HelpAura preview
 on:
   push:
     branches: [main]
-    paths: ['src/**', 'tests/**', 'android-preview/**', 'build.mjs', 'package.json', '.github/workflows/preview.yml']
+    paths: ['assets/**', 'src/**', 'tests/**', 'android-preview/**', 'build.mjs', 'package.json', '.github/workflows/preview.yml']
   workflow_dispatch:
 
 permissions:
@@ -39,10 +39,10 @@ jobs:
       - name: Prepare preview
         run: |
           mkdir preview
-          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.23.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.23.apk
-          unzip -p preview/HelpAura-1.23.apk assets/index.html | cmp - www/index.html
-          cp www/index.html preview/HelpAura-1.23.html
+          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.24.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.24.apk
+          unzip -p preview/HelpAura-1.24.apk assets/index.html | cmp - www/index.html
+          cp www/index.html preview/HelpAura-1.24.html
       - uses: actions/upload-artifact@v4
         with:
           name: HelpAura-preview
@@ -50,7 +50,7 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: preview/HelpAura-1.23.apk
+          path: preview/HelpAura-1.24.apk
           archive: false
           retention-days: 30
   test:

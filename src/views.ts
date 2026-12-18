@@ -1,3 +1,4 @@
+import { travelPanel } from './tracking.ts'
 import { nextStep, needsReview, elapsedWork } from './journey.ts'
 import { workNow, workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
@@ -132,7 +133,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.23</p></main>`
+      <p class="note">HelpAura 1.24</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -263,7 +264,13 @@ function geoAction(){
 }
 const cityInput=(blank=false)=>`<label>City and state<input required name="city" list="city-options" maxlength="100" placeholder="Enter your city and state" value="${blank?'':esc(current().city)}"></label>
   <datalist id="city-options">${locations.map(city=>`<option value="${esc(city)}"></option>`).join('')}</datalist>`
-const addressField=(urgent=false)=>geoAction()+field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)
+function pinAction(fresh=false){
+  const u=current()
+  if(u.role!=='customer')return ''
+  const pin=!fresh&&savedPlaces(u).find(p=>p.address===u.address&&p.city===u.city)?.pin
+  return `<div class="pin-action"><div class="line">${button('pick-pin',icon('MapPin',17)+'<span data-pin-label>'+(pin?'Pin set · Adjust on map':'Set map pin')+'</span>','line link')}<button type="button" data-act="clear-pin" class="link" ${pin?'':'hidden'}>Clear pin</button></div><small>For directions and live ETA. Only your assigned worker sees the pin.</small></div>`
+}
+const addressField=(urgent=false)=>geoAction()+field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)+pinAction()
 const cancelInfo=`<div class="policy">${icon('CircleAlert',17)}<span>${policy}</span></div>`
 export const getJob=()=>db.jobs.find(j=>j.id===ui.target)
 function cancellation(j:Job){
@@ -364,7 +371,7 @@ function editProfile(){
     ${field('email','Email','you@example.com','email',`maxlength="100" value="${esc(u.email??(u.contact.includes('@')?u.contact:''))}"`,false)}
     ${geoAction()}${cityInput()}
     ${field('address','Default address','House / flat, street, area','text',`maxlength="200" value="${esc(u.address||'')}"`,false)}
-    <small>Changes to your contact details won’t change your sign-in ID.</small></section>
+    ${pinAction()}<small>Changes to your contact details won’t change your sign-in ID.</small></section>
     ${u.role==='provider'?workFields():''}
     ${submit('Save changes','yellow')}</form>`
 }
@@ -451,7 +458,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.23</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.24</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -529,7 +536,7 @@ function profile(){
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
   if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Shared profile photos are visible to customers. Identity and training documents stay on this device. Removing this login clears both local profiles and documents on this device. Shared records and other devices are unaffected.</p>'
   else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
-  if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Map data © OpenStreetMap contributors.</p>'
+  if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Place searches go to Photon. OpenStreetMap provides map tiles. During a journey, OSRM receives the worker and work site coordinates for driving directions. The customer receives distance and estimated time. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
 }
@@ -709,6 +716,7 @@ export function jobDetails(j:Job,pro:boolean){
   <div class="stack job-content">
   <div><h2 id="job-title">${esc(j.title)}</h2><small>${participant} · ${esc(title)}</small></div>
   ${j.urgent?`<div class="row"><span class="badge red line">${icon('Siren',13)} Emergency</span>${!j.assigned&&!j.cancelled?`<small data-expiry="${j.expiresAt}"></small>`:''}</div>`:''}
+  ${travelPanel(j,pro)}
   ${workPanel(j,pro)}
   ${!pro&&j.urgent?quoteList(j,false):''}
   ${pro?'':receipt(j)}
@@ -874,7 +882,7 @@ export function sheetView(){
       }).join('')}</div>
       <form id="set-location"><h3>Add an address</h3>${geoAction()}${cityInput()}
       ${field('address','Address','House / flat, street, area','text','maxlength="200"')}
-      ${submit('Save and use address','yellow')}</form><h3 class="quick-title">Choose a city</h3>`+locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
+      ${pinAction(true)}${submit('Save and use address','yellow')}</form><h3 class="quick-title">Choose a city</h3>`+locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
       break
     }
     case 'alerts':
@@ -933,6 +941,7 @@ export function sheetView(){
       title='Start your journey?'
       body=`<form id="start-journey"><h3>${esc(getJob()!.title)}</h3>
         <p>Are you sure you’re ready to leave? You cannot cancel once you start the journey. The customer will see you’re on the way.</p>
+        <small>When the customer pins the site, GPS uses OpenStreetMap and OSRM for directions. The customer sees only distance and ETA. Keep HelpAura open while travelling. Tracking stops at arrival or cancellation.</small>
         ${submit('Yes, start journey','yellow')}${button('close','Go back','link center')}</form>`
       break
     case 'worker-cancel':

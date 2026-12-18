@@ -70,6 +70,7 @@ declare
   ts bigint := floor(extract(epoch from now())*1000);
   jid text := p_payload->>'id';
   j jsonb;
+  destination jsonb;
   s jsonb;
   mins int;
   price numeric;
@@ -166,6 +167,16 @@ begin
         where uid=actor returning * into me;
     end if;
   end if;
+  if p_payload ? 'pin' then
+    if worker or p_action not in ('post','pin')
+      or jsonb_typeof(p_payload#>'{pin,lat}') is distinct from 'number'
+      or jsonb_typeof(p_payload#>'{pin,lon}') is distinct from 'number'
+      or abs((p_payload#>>'{pin,lat}')::numeric)>85
+      or abs((p_payload#>>'{pin,lon}')::numeric)>180
+      then raise exception 'Invalid job pin'; end if;
+    destination:=jsonb_build_object('lat',round((p_payload#>>'{pin,lat}')::numeric,5),
+      'lon',round((p_payload#>>'{pin,lon}')::numeric,5));
+  end if;
   if p_action='sync' then
     delete from helpaura_private.pilot_signals where created_at<now()-interval '45 seconds';
     select coalesce(jsonb_agg(jsonb_build_object('seq',g.seq,'job',g.job,'signal',g.payload) order by g.seq),'[]')
@@ -188,6 +199,7 @@ begin
     j:=jsonb_build_object('id',jid,'owner','customer','title',p_payload->>'title',
       'customer',coalesce(nullif(label_input,''),'Customer'),'address',p_payload->>'address','category',p_payload->>'category',
       'details',coalesce(p_payload->>'details',''),'phone','','postedAt',ts,'date','','budget',0);
+    if destination is not null then j:=j||jsonb_build_object('pin',destination); end if;
     if p_payload->>'urgent'='true' then
       mins:=coalesce((p_payload->>'minutes')::int,0);
       if mins not between 1 and 60 then raise exception 'Invalid expiry'; end if;
@@ -265,6 +277,22 @@ begin
       if j ? 'schedule' then j:=jsonb_set(j,'{schedule,rate}',chosen->'rate'); end if;
     elsif worker and p_action='accept' and j ? 'providerId' and not (j ? 'assigned') then
       j:=j||'{"assigned":"provider"}'::jsonb;
+    elsif not worker and p_action='pin' and destination is not null and not (j ? 'arrivedAt')
+      and (not (j ? 'pin') or not (j ? 'departed')) then
+      j:=j||jsonb_build_object('pin',destination);
+    elsif worker and p_action='travel_update' and j ? 'assigned' and j ? 'departed' and j ? 'pin'
+      and not (j ? 'arrivedAt') and j->>'testPaid'='true' then
+      -- Only numeric summaries cross the booking boundary, never a worker GPS fix or route.
+      if jsonb_typeof(p_payload->'metres') is distinct from 'number'
+        or (p_payload->>'metres')::int not between 0 and 40000000
+        or (p_payload ? 'seconds' and (jsonb_typeof(p_payload->'seconds') is distinct from 'number'
+          or (p_payload->>'seconds')::int not between 0 and 2592000))
+        then raise exception 'Invalid travel update'; end if;
+      j:=j||jsonb_build_object('trip',jsonb_strip_nulls(jsonb_build_object(
+        'at',ts,'metres',(p_payload->>'metres')::int,'seconds',(p_payload->>'seconds')::int,
+        'initial',case when (j#>'{trip,seconds}' is null)=(p_payload->'seconds' is null)
+          then coalesce((j#>>'{trip,initial}')::int,(p_payload->>'metres')::int)
+          else (p_payload->>'metres')::int end)));
     elsif worker and p_action='depart' and j ? 'assigned' and j->>'testPaid'='true' and not (j ? 'departed') then
       j:=j||jsonb_build_object('departed',ts);
     elsif worker and p_action='arrive' and j ? 'departed' and not (j ? 'arrivedAt') then
@@ -332,6 +360,7 @@ begin
       j:=j||jsonb_build_object('messages',coalesce(j->'messages','[]'::jsonb)||
         jsonb_build_array(jsonb_build_object('sender',p_role,'text',p_payload->>'text')||files));
     else raise exception 'Action unavailable or status changed'; end if;
+    if j ?| array['cancelled','arrivedAt'] then j:=j-'trip'-'pin'; end if;
     if j ? 'cancelled' and j->>'testPaid'='true' then
       j:=j||jsonb_build_object('wallet',coalesce(j->'wallet','{}')||jsonb_build_object(
         'amount',j->'budget','state','refunded','refundedAt',ts,
@@ -349,7 +378,7 @@ begin
   -- Redact addresses until acceptance. A worker sees only their own quotes and alert receipts.
   select coalesce(jsonb_agg(
     case when not worker then b.body-'attempts'-'retryAt' else
-      (b.body-'delivery'-'quotes'-'arrivalCode'-'attempts'-'retryAt') || jsonb_build_object(
+      ((case when b.body ? 'assigned' then b.body else b.body-'pin'-'trip' end)-'delivery'-'quotes'-'arrivalCode'-'attempts'-'retryAt') || jsonb_build_object(
         'address',case when b.body ? 'assigned' then b.body->>'address' else 'Shared after acceptance' end,
         'delivery',b.receipts->>me.handle::text,
         'quotes',coalesce((select jsonb_agg(q) from jsonb_array_elements(b.body->'quotes') q

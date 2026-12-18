@@ -1,6 +1,13 @@
-# HelpAura 1.23
+# HelpAura 1.24
 
 HelpAura is a TypeScript mobile demo based on the supplied v0 project. It runs in a browser, the Android preview shell, or a generated Capacitor project for Android or iOS.
+
+## Journey tracking in 1.24
+
+- Update both phones and the two Supabase functions. In a regular post, emergency or direct booking, select **Set map pin**. Search for a landmark or use GPS, then tap the entrance or drag the map and confirm. You can also pin a saved address or add a missing pin from booking details. The worker gets the pin after acceptance. A pinned destination locks once travel begins.
+- After test payment, the worker taps **Start journey**, allows precise location and opens **Full map** in the booking. **Fit route** restores the entire drive. Keep HelpAura visible on the worker phone with a network connection. Use **Resume GPS** after restarting. There is no background tracker.
+- The customer's booking shows the remaining road distance, estimated driving time and progress from the initial distance. The app uses GPS updates, without live traffic. If routing fails, only direct distance is available. After 45 seconds without updates the time estimate disappears. Arrival or cancellation clears the shared trip and booking pin.
+- Supabase receives the work pin and the latest distance and time summary. Worker GPS fixes and route geometry stay out of the booking. The pilot uses [OpenStreetMap tiles](https://operations.osmfoundation.org/policies/tiles/) for visible areas, [Photon](https://photon.komoot.io/) for searches and [OSRM](https://routing.openstreetmap.de/) for route coordinates. These public services receive the relevant location data and have usage limits. Use dedicated endpoints before scaling. Leaflet 1.9.4 is bundled from npm with its BSD license in `assets`.
 
 ## Booking updates in 1.23
 
@@ -61,11 +68,11 @@ For signed-in accounts, use separate customer and provider logins for a booking.
 - Take an issue photo with the camera or choose one from Gallery. Signed-in users and one-phone testers can add a photo and a voice note to requests and direct bookings, then send voice notes in accepted job chats. The role-code test is still text only.
 - First-time providers complete personal details, document verification, work details and weekly availability. Choose one or more services, an optional rate and one time range for the selected days. Government ID is required. PCC and course certificates are optional. **Use fictional test files only.** Documents and registration completion stay on this device and files are unverified. A fresh installation requires registration again.
 - Both profiles have a **Dark mode** switch. The theme applies to the whole installation.
-- The CI APK installs separately as `app.helpaura.preview.v123`. Choose HelpAura 1.23 when opening a sign-in link. Sign in once on the new installation. The app stores a rotating refresh credential in IndexedDB, keeps access tokens in memory, and renews on expiry or restart. A revoked session requires login. If reopening offline, reconnect to resume. Log out before sharing a device.
+- The CI APK installs separately as `app.helpaura.preview.v124`. Choose HelpAura 1.24 when opening a sign-in link. Sign in once on the new installation. The app stores a rotating refresh credential in IndexedDB, keeps access tokens in memory, and renews on expiry or restart. A revoked session requires login. If reopening offline, reconnect to resume. Log out before sharing a device.
 
 ## Shared pilot jobs
 
-Install HelpAura 1.23 on both phones and select this version if Android asks where to open the sign-in link. Sign in with approved accounts as customer and provider. No pair codes are needed. Switch the worker online and keep both apps visible. Check for **Connected · Worker online** on the customer phone, then submit a new request. The worker receives normal requests and emergency alerts on Home. Alert status, quotes, confirmation, text chat, journey and completion sync across phones. Regular posts stay under Post → My requests. Use Emergency → Post emergency to send an urgent request and Emergency → My emergencies to see open quotes, select a worker or track the job. The badge counts available emergency quotes. Direct bookings use the worker’s published rate or the customer’s offer if no rate is listed.
+Install HelpAura 1.24 on both phones and select this version if Android asks where to open the sign-in link. Sign in with approved accounts as customer and provider. No pair codes are needed. Switch the worker online and keep both apps visible. Check for **Connected · Worker online** on the customer phone, then submit a new request. The worker receives normal requests and emergency alerts on Home. Alert status, quotes, confirmation, text chat, journey and completion sync across phones. Regular posts stay under Post → My requests. Use Emergency → Post emergency to send an urgent request and Emergency → My emergencies to see open quotes, select a worker or track the job. The badge counts available emergency quotes. Direct bookings use the worker’s published rate or the customer’s offer if no rate is listed.
 
 Apply `supabase/work.sql` for a new project or rerun it to upgrade an earlier pilot in place. In a private SQL session, insert each approved lowercase email into `helpaura_private.pilot_members(email)`. Set enabled to false to revoke pilot access. The server checks confirmed email and auth.uid() for every request. It exposes no raw table reads, emails, phone fields or auth IDs to participants. Pilot customers see provider display names, shared portraits, categories, city, introduction, hours, rate and online state. Job posts may include photos and recordings. Keep private details out of these fields. Use fictional details, including in descriptions. Unassigned posts are visible to all pilot providers across trades. Direct requests go only to the chosen worker. Workers see only their own quotes. Addresses and job chat require acceptance. The same approved account can test both roles. Local jobs and old pair rooms are separate.
 
@@ -73,7 +80,7 @@ The app checks for updates every two seconds while active. Emergency popups are 
 
 ## Continue with Google
 
-Install 1.23, select a role and tap **Continue with Google**. Use the phone’s browser to select a Google account and return to HelpAura. The current Google project is in testing mode. Manage testers in Google Auth Platform → Audience. Google login does not need a Supabase organization role, SMS, or a link in your inbox.
+Install 1.24, select a role and tap **Continue with Google**. Use the phone’s browser to select a Google account and return to HelpAura. The current Google project is in testing mode. Manage testers in Google Auth Platform → Audience. Google login does not need a Supabase organization role, SMS, or a link in your inbox.
 
 Use a web application OAuth client with the Supabase project’s exact HTTPS /auth/v1/callback URL. Configure its client ID and secret solely in the Supabase Google provider. Register `in.helpaura.mobile://auth/finish` as an allowed redirect. The older 1.9 and 1.10 callbacks remain separate. Android holds a pending callback privately until the web app handles it or five minutes pass. Launch, resume and focus all check for it. The APK opens a browser restricted to the configured Supabase authorization endpoint. Capacitor uses its Browser plugin. Only a random PKCE challenge leaves the device at launch. The verifier expires after ten minutes. The app exchanges the returned code for the signed-in Supabase identity and checks for a confirmed Google email. Local role selection gives no database privileges.
 
@@ -81,17 +88,17 @@ Test the connected build with `node build.mjs --email-links`, `node tests/google
 
 ## Email sign-in on mobile
 
-The 1.23 Android test APK uses the Supabase team email sender. Select a role, enter a project team email address, then open the newest sign-in or confirmation link on the same phone. Select HelpAura if prompted. SMS and numeric OTP are hidden in this build. The separate **Connect to Supabase** action starts the temporary two-device test using a role code. Email login alone does not connect that test.
+The 1.24 Android test APK uses the Supabase team email sender. Select a role, enter a project team email address, then open the newest sign-in or confirmation link on the same phone. Select HelpAura if prompted. SMS and numeric OTP are hidden in this build. The separate **Connect to Supabase** action starts the temporary two-device test using a role code. Email login alone does not connect that test.
 
 The mobile build uses `node build.mjs --email-links`. The default project is the public client configuration in src/cloud.ts. Override both SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY together for another project. Allow the exact redirect `in.helpaura.mobile://auth/finish` in Authentication → URL Configuration and enable email signups, confirmation and magic links. No private credentials belong in a client build. The local browser demo remains available with `node build.mjs` without environment variables.
 
-The app generates a PKCE verifier on the requesting device and holds it locally for the pending link. A new attempt replaces it. It is discarded after sign-in or cancellation and rejected after one hour. The app only accepts a matching Supabase identity. Earlier APKs register the same return link. Choose HelpAura 1.23 when prompted.
+The app generates a PKCE verifier on the requesting device and holds it locally for the pending link. A new attempt replaces it. It is discarded after sign-in or cancellation and rejected after one hour. The app only accepts a matching Supabase identity. Earlier APKs register the same return link. Choose HelpAura 1.24 when prompted.
 
 ## Supabase database test on separate networks
 
 1. In a dedicated Supabase test project, open **SQL Editor → New query** and run [supabase/helpaura.sql](supabase/helpaura.sql). Save the returned customer and worker codes privately. Each run issues a separate pair valid for seven days. Reuse the two codes from the same row. They are bearer credentials and are never needed in chat or GitHub.
-2. The 1.23 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
-3. Install the 1.23 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under Test emergency alerts, and enter the corresponding role code. The app remembers only the URL and publishable key.
+2. The 1.24 test build includes the HelpAura URL and client publishable key. If using a different project, expand **Project settings** and use that project's URL and public publishable key beginning with `sb_publishable_`. Never enter secret keys or database passwords in the app. This test does not require OTP, anonymous signups, payment details or a service role key.
+3. Install the 1.24 APK on both phones. Choose the customer role on one, provider on the other. Tap **Connect to Supabase** under Test emergency alerts, and enter the corresponding role code. The app remembers only the URL and publishable key.
 4. Switch the worker online. On the customer device tap **Emergency → Fill sample emergency → Send emergency request**. Tap the worker popup, send a quote and select it under **Emergency → My emergencies**. Reconnect using the same codes to see the stored jobs.
 
 This private test connects one customer to one worker. All provider listings route to that test worker. A server-side PostgreSQL function handles posted jobs, direct bookings, quotes, status changes, cancellation estimates, receipts, text chat after acceptance and earnings from completed work. It checks the role code on each operation and locks the test row while changing state. The app polls every 2.5 seconds while visible. Other app modes are separate. The test uses fictional data only. Job descriptions, addresses and messages are visible to the other tester. Profile edits are temporary. Attachments, live calls, payments, production identity and background push are outside this test.
@@ -129,7 +136,7 @@ Profile → Edit accepts a photo, contact details, an introduction and sample go
 - Choose **Email** or **Phone** for a single one-time code. Delivery is off until a project is connected. Use **Try the customer demo**, **Try the provider demo** or **Use a local password** in the offline build.
 - The GitHub Actions APK installs separately as `app.helpaura.preview.v14`. It starts with empty storage and leaves earlier installations untouched.
 
-## Optional numeric OTP build (separate from the 1.23 mobile build)
+## Optional numeric OTP build (separate from the 1.24 mobile build)
 
 1. In Supabase Auth, enable [email OTP](https://supabase.com/docs/guides/auth/auth-email-passwordless) and put the numeric code `{{ .Token }}` in both the Magic Link and Confirm signup email templates. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) to reach users outside the project team.
 2. Enable [phone login](https://supabase.com/docs/guides/auth/phone-login) and configure an SMS provider in Supabase. Keep sender credentials there. Allow signups for first-time users and configure rate limits before opening delivery to the public.

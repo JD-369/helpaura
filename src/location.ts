@@ -1,3 +1,39 @@
+import { validPin, roundedPin, type Pin } from './routing.ts'
+import { current, savedPlaces } from './model.ts'
+const formPins=new WeakMap<HTMLFormElement,Pin|null>()
+export function selectedPin(form:HTMLFormElement){
+  if(formPins.has(form))return formPins.get(form)||undefined
+  const u=current()
+  const address=form.querySelector<HTMLInputElement>('[name=address]')?.value
+  return u&&u.address&&address===u.address?savedPlaces(u).find(p=>p.city===u.city&&p.address===address)?.pin:undefined
+}
+const pinText=new WeakMap<HTMLFormElement,Record<string,string>>()
+const pinField=(form:HTMLFormElement,key:string)=>form.querySelector<HTMLInputElement>('[name='+key+']')
+const normalisePlace=(text:string)=>text.trim().toLowerCase().replace(/\s+/g,' ')
+export function setPin(form:HTMLFormElement,pin?:Pin){
+  formPins.set(form,pin||null)
+  const label=form.querySelector('[data-pin-label]')
+  if(label)label.textContent=pin?'Pin set · Adjust on map':'Set map pin'
+  const remove=form.querySelector<HTMLButtonElement>('[data-act="clear-pin"]')
+  if(remove)remove.hidden=!pin
+  pinText.set(form,Object.fromEntries(['address','city'].map(key=>[key,normalisePlace(pinField(form,key)?.value||'')])))
+}
+document.addEventListener('input',event=>{
+  const input=event.target as HTMLInputElement,form=input.form
+  if(!form||!['address','city'].includes(input.name)||!form.querySelector('[data-pin-label]'))return
+  // Preserve a pin when filling empty fields or adding a flat number to the original address.
+  const before=pinText.get(form)?.[input.name]??normalisePlace(input.defaultValue)
+  const after=normalisePlace(input.value)
+  if(before&&after.includes(before)){
+    if(!formPins.has(form)){
+      const u=current()
+      const pin=u&&savedPlaces(u).find(p=>p.city===u.city&&p.address===u.address)?.pin
+      if(pin)formPins.set(form,pin)
+    }
+    return
+  }
+  if(before||!after)setPin(form)
+})
 export const androidPreview=location.origin==='https://appassets.androidplatform.net'
 if(androidPreview)document.documentElement.classList.add('native-insets')
 
@@ -37,15 +73,21 @@ export async function locate(button:HTMLButtonElement){
       navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:true,maximumAge:60000,timeout:15000}))
     if(!form.isConnected)return
     status.textContent='Looking up your address…'
-    const result=await lookupAddress(position.coords)
+    const pin=roundedPin(position.coords.latitude,position.coords.longitude)
+    const result=await lookupAddress(position.coords).catch(()=>({} as AddressResult))
     if(!form.isConnected)return
     if(address.value!==before||city?.value!==previous){
       status.textContent='Kept your manual changes. Tap again to use your location.'
       return
     }
-    if(!result.address)throw Error()
+    if(!result.address){
+      if(form.querySelector('[data-pin-label]')&&validPin(pin))setPin(form,pin)
+      if(selectedPin(form)){status.textContent='GPS pin saved. Enter your street address and check the pin.';return}
+      throw Error()
+    }
     if(city&&result.city)city.value=joinParts([result.city,result.state]).slice(0,100)
     address.value=result.address.slice(0,200)
+    if(form.querySelector('[data-pin-label]')&&validPin(pin))setPin(form,pin)
     status.textContent='Approximate address. Check the city and add your flat or house number.'
   }catch(error){
     status.textContent=(error as GeolocationPositionError)?.code===1?

@@ -1,9 +1,12 @@
+import { validPin, validUpdate, tripSummary } from './routing.ts'
+import { closeMap, pickDestination, expandRoute } from './maps.ts'
+import { tickTravel, paintTravel, startNavigation, stopNavigation } from './tracking.ts'
 import { syncNotices, readNotices, phoneAlerts } from './notices.ts'
 import { holdPayment, rateJob, advanceJob, nextStep, elapsedWork, acknowledge, needsReview, stepNotice, type WorkerStep, type Review } from './journey.ts'
 import { workNow, connectWork, inCloud, cloudAction, connectCloud, leaveCloud, cloudStatus, cloudReceipt } from './cloud.ts'
 import { mountOffers, changeStep, reduced, spring, enterView, lensPosition, moveLens } from './motion.ts'
 import { restoreLogin, loadLink, isAuthReturn, startGoogle, openEmailLink, emailLinks, challenge, remaining, otpEnabled, requestCode, verifyCode, resetCode, forgetLogin, signOutCode } from './otp.ts'
-import { locate } from './location.ts'
+import { locate, selectedPin, setPin } from './location.ts'
 import { mountPager } from './bookings.ts'
 import { containsPhone, contactWarning } from './contact.ts'
 import { sharedWork, solo, paired, canQuote, addBid, selectBid, startPair, type Job } from './model.ts'
@@ -35,6 +38,7 @@ function closeJob(){
   jobPopup.replaceChildren()
   delete jobPopup.dataset.id
   jobMarkup=''
+  paintTravel()
   refreshMedia()
 }
 function dismissJob(){
@@ -52,7 +56,7 @@ function refreshJob(id=jobPopup.dataset.id){
      !Array.from(root.querySelectorAll<HTMLElement>('[data-job]')).some(card=>card.dataset.job===id&&!card.inert))return closeJob()
   const html=jobDetails(j,user.role==='provider')
   if(!html)return closeJob()
-  if(jobMarkup===html)return
+  if(jobMarkup===html)return paintTravel()
   const top=jobPopup.open?jobPopup.scrollTop:0
   jobPopup.dataset.id=id
   jobMarkup=html
@@ -60,6 +64,7 @@ function refreshJob(id=jobPopup.dataset.id){
   attachWorkSlides(jobPopup)
   if(!jobPopup.open)jobPopup.showModal()
   jobPopup.scrollTop=top
+  paintTravel()
   refreshMedia()
   updateClock()
 }
@@ -229,6 +234,8 @@ function start(user?:Account){
   showStart(user)
 }
 function showStart(user?:Account){
+  closeMap()
+  stopNavigation()
 
   closeJob()
   endCall()
@@ -250,6 +257,7 @@ function back(){
   if(finishingLogin)return true
   if(document.querySelector('#call[open]')){endCall();return true}
   if(document.querySelector('.camera-view:not([hidden]),.camera-consent:not([hidden])')){closeCamera();return true}
+  if(closeMap())return true
   if(ui.modal){dismissSheet();return true}
   if(jobPopup.open){dismissJob();return true}
   if(ui.page==='register'){registrationBack();return true}
@@ -306,6 +314,8 @@ async function workerStep(j:Job,step:WorkerStep,code=''){
 
     }
     if(current()!==u)return
+    if(step==='depart')startNavigation(j.id)
+    if(step==='arrive')tickTravel()
     render(true,stepNotice[step])
     if(step==='arrive'){
       ui.target=j.id
@@ -460,6 +470,7 @@ function handle(action:string,el:HTMLElement){
       return
     }
     case 'sample-issue':{
+      setPin(el.closest('form')!)
       if(!(paired||sharedWork)||ui.page!=='emergency')return
       for(const [key,sample] of Object.entries({title:'Burst pipe under the sink',address:'Test flat 4, Kochi',phone:'0000000000'})){
         const field=root.querySelector<HTMLInputElement>('#post [name="'+key+'"]')
@@ -482,6 +493,15 @@ function handle(action:string,el:HTMLElement){
     }
     case 'logout':return modal('logout')
     case 'confirm-logout':if(ui.modal==='logout')start();return
+    case 'clear-pin':return setPin(el.closest('form')!)
+    case 'pick-pin':return pickDestination(el.closest('form'),undefined,updateSession)
+    case 'job-pin':return pickDestination(null,db.jobs.find(x=>x.id===value),updateSession)
+    case 'expand-route':{
+      const j=db.jobs.find(x=>x.id===jobPopup.dataset.id)
+      if(j&&j.assigned===u.id){expandRoute(j.address);paintTravel()}
+      return
+    }
+    case 'gps':return startNavigation(value)
     case 'locate':return locate(el as HTMLButtonElement)
     case 'new-request':return requestTab(false)
     case 'requests':return requestTab(true)
@@ -514,14 +534,14 @@ function handle(action:string,el:HTMLElement){
         render()
         return modal('location')
       }
-      choosePlace(u,place.city,place.address)
+      choosePlace(u,place.city,place.address,place.pin)
       ui.category='';ui.query=''
       break
     }
     case 'city':{
       const city=locations[Number(value)]
       const place=savedPlaces(u).find(p=>p.city===city)
-      choosePlace(u,city,place?.address||'')
+      choosePlace(u,city,place?.address||'',place?.pin)
       ui.category='';ui.query=''
       break
     }
@@ -749,7 +769,7 @@ async function cloudSubmit(form:HTMLFormElement,value:(name:string)=>string){
       job.schedule.start<schedule.end&&job.schedule.end>schedule.start))throw Error('This overlaps your existing booking.')
     const files=sharedWork?await sharedDraft(form):{}
     if(!form.isConnected)return
-    await cloudAction('post',{...files,id,urgent,schedule,minutes:urgent?Number(value('expiry')):undefined,
+    await cloudAction('post',{...files,pin:selectedPin(form),id,urgent,schedule,minutes:urgent?Number(value('expiry')):undefined,
       providerId:direct?p.id:undefined,title:direct?(value('service')?categoryName(value('service')):p.job)+' service':value('title'),
       details:value('details'),category:direct?(value('service')||p.category):ui.trade,address:value('address')})
     if(!form.isConnected)return
@@ -910,6 +930,7 @@ document.addEventListener('submit',async e=>{
     const j=getJob()
     if(!j||j.owner!==u.id||!selectBid(j,ui.bid))return render(true,'This quote is no longer available.')
     sendPair('choose',j.id,ui.bid)
+    if(j.pin)sendPair('pin',j.id,j.pin)
 
     return render(true,'Provider confirmed')
   }
@@ -921,12 +942,12 @@ document.addEventListener('submit',async e=>{
     modal('chat');sheet.querySelector('input')?.focus()
   }
   if(form.id==='set-location'){
-    choosePlace(u,value('city'),value('address'))
+    choosePlace(u,value('city'),value('address'),selectedPin(form))
     ui.query='';ui.category=''
     return render(false,'Location updated')
   }
   if(form.id==='edit'||registering){
-    const existing=savedPlaces(u)
+    const existing=savedPlaces(u),mapPin=selectedPin(form)
     const details={portrait:value('portrait')||u.portrait,name:value('name'),phone:value('phone'),email:value('email'),address:value('address'),city:value('city')}
     if(value('phone')&&!phoneValid(value('phone')))return error('Enter a valid phone number.')
     if(u.role==='provider'){
@@ -971,7 +992,7 @@ document.addEventListener('submit',async e=>{
       finally{delete form.dataset.pending}
     }
     Object.assign(u,details,{addresses:existing})
-    choosePlace(u,details.city,details.address)
+    choosePlace(u,details.city,details.address,mapPin)
     return render(false,'Profile updated')
   }
   if(form.id==='cancel-job'){
@@ -1020,7 +1041,7 @@ document.addEventListener('submit',async e=>{
       const id=uid()
       const title=direct?(value('service')?categoryName(value('service')):p.job)+' service':value('title')
       db.jobs.unshift({id,postedAt:Date.now(),owner:u.id,providerId:direct?p.id:undefined,title,details:value('details'),category:direct?(value('service')||p.category):ui.trade,
-        address:value('address'),budget:cost?.total||0,date:value('date'),schedule:cost?.schedule,
+        address:value('address'),pin:selectedPin(form),budget:cost?.total||0,date:value('date'),schedule:cost?.schedule,
         phone:value('phone'),urgent,expiresAt,...files})
       if(!save()){const removed=db.jobs.shift()!;deleteMedia([removed]);return error('Not enough storage to save the booking.')}
       const job=db.jobs[0]
@@ -1030,7 +1051,7 @@ document.addEventListener('submit',async e=>{
         addBid(job,tester,rate,uid(),'Anil K.')
         addBid(job,tester,Math.ceil(rate*1.1),uid(),job.category==='cleaning'?'Divya Thomas':'Sara M.')
       }
-      sendPair('post',id,{...job,phone:'',ttl:expiresAt?expiresAt-job.postedAt!:undefined})
+      sendPair('post',id,{...job,pin:undefined,phone:'',ttl:expiresAt?expiresAt-job.postedAt!:undefined})
       if(direct){
         ui.page='bookings';ui.past=false;render(false,'Waiting for provider acceptance')
       }else showPosted(id)
@@ -1121,6 +1142,7 @@ function openInbox(){
 }
 window.addEventListener('helpaura-inbox',openInbox)
 function checkExpiry(){
+  tickTravel()
   openInbox()
   if(db.jobs.some(j=>expired(j)))syncNotices()
   checkUrgent()
@@ -1224,6 +1246,7 @@ window.addEventListener('storage',e=>{
   updateSession()
 })
 function updateSession(){
+  tickTravel()
   syncNotices()
   validateCall()
   const active=getJob()
@@ -1278,7 +1301,7 @@ document.addEventListener('touchstart',e=>{
   touch=undefined
   if(e.touches.length!==1)return
   const target=e.target as Element,t=e.touches[0]
-  if(target.closest('input,textarea,select,audio,.rail,.promo,#call,#urgent-popup,.upload,nav'))return
+  if(target.closest('input,textarea,select,audio,.rail,.promo,#trip-map,.street-map,#call,#urgent-popup,.upload,nav'))return
   const dialog=sheet.open?sheet:jobPopup.open?jobPopup:null
   const area=dialog?(target.closest('.sheet-head')?'sheet':''):
     ui.page==='intro'?'intro':
@@ -1406,7 +1429,15 @@ function receivePacket({kind,id,data}:{kind:string,id:string,data:unknown}){
       flash('Quote selected · See Bookings')
       ui.page='bookings';ui.past=false
     }
-    else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned)job.assigned='provider'
+    else if(kind==='accept'&&!pro&&job.providerId&&!job.assigned){
+      job.assigned='provider'
+      if(job.pin)sendPair('pin',id,job.pin)
+    }else if(kind==='pin'&&pro&&job.assigned===user.id&&!job.arrivedAt&&(!job.departed||!job.pin)&&validPin(data)){
+      job.pin={lat:data.lat,lon:data.lon}
+    }else if(kind==='travel_update'&&!pro&&job.pin&&job.testPaid&&nextStep(job)==='arrive'&&validUpdate(data)){
+      job.trip=tripSummary(job.trip,data,Date.now())
+      return paintTravel()
+    }
     else if(kind==='test_payment'&&pro&&job.assigned===db.session&&!job.testPaid&&!job.departed)holdPayment(job)
     else if(kind==='worker_cancel'&&!pro&&nextStep(job)==='depart'&&clean(data)){
       job.cancelled={reason:clean(data,240),at:Date.now(),...refundFor(job.budget,false)}

@@ -1,9 +1,11 @@
+import { type Pin, type Trip } from './routing.ts'
 import { type Journey } from './journey.ts'
 import { bookings, notifications, locations, providers, type Booking } from './data.ts'
 import { rateTotal, type RateUnit, refundFor, type Schedule, type Cancellation } from './pricing.ts'
 export type Role = 'customer' | 'provider'
 export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
 export type Job = Journey & {
+  pin?:Pin,trip?:Trip,
   delivery?:'received'|'shown'|'opened', postedAt?:number, completedAt?:number, quotes?:Bid[],selectedQuote?:string,
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
@@ -15,7 +17,7 @@ export type Account = {
   registered?:boolean,trades?:string[],days?:string[],from?:string,to?:string,rate?:number,rateUnit?:RateUnit,sharePortrait?:boolean,idType?:string,
   about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
   temporarySession?:boolean, verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
-  addresses?:{city:string,address:string}[], city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
+  addresses?:{city:string,address:string,pin?:Pin}[], city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   activity?:Record<string,string[]>, unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
 export function savedPlaces(u:Account){
@@ -23,9 +25,9 @@ export function savedPlaces(u:Account){
   return u.address&&!places.some(p=>p.city===u.city&&p.address===u.address)?
     [...places,{address:u.address,city:u.city}]:places
 }
-export function choosePlace(u:Account,city:string,address:string){
+export function choosePlace(u:Account,city:string,address:string,pin?:Pin){
   const places=savedPlaces(u)
-  u.addresses=address?[{city,address},...places.filter(p=>p.city!==city||p.address!==address)]:places
+  u.addresses=address?[{city,address,pin},...places.filter(p=>p.city!==city||p.address!==address)]:places
   u.city=city
   u.address=address
 }
@@ -159,6 +161,7 @@ export function cancelJob(j:Job,reason:string){
   return true
 }
 export function settleRefund(j:Job){
+  if(j.cancelled){delete j.trip;delete j.pin}
   if(j.testPaid&&j.cancelled)j.wallet={...j.wallet,state:'refunded',amount:j.budget,refundedAt:j.cancelled.at,
     refund:j.cancelled.refund,deduction:j.cancelled.deduction}
 }
@@ -177,7 +180,7 @@ export function removeDeviceProfile(u:Account){
   for(const j of db.jobs){
     if(j.quotes)j.quotes=j.quotes.filter(q=>q.provider!==u.id)
     if(j.assigned===u.id&&!j.cancelled){
-      delete j.wallet;delete j.testPaid;delete j.selectedQuote;delete j.assigned;delete j.departed;delete j.started;delete j.messages
+      delete j.trip;delete j.wallet;delete j.testPaid;delete j.selectedQuote;delete j.assigned;delete j.departed;delete j.started;delete j.messages
       delete j.arrivedAt;delete j.arrivalCode;delete j.attempts;delete j.retryAt
       delete j.verifiedAt;delete j.workStartedAt;delete j.workEndedAt
     }

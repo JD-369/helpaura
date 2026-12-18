@@ -27,7 +27,8 @@ assert.throws(()=>sql("set role anon; select public.helpaura_work('customer','sy
 assert.throws(()=>sql('set role authenticated; select * from helpaura_private.pilot_jobs'))
 assert.throws(()=>rpc(4,'provider'))
 const id='a'.repeat(32),bid='b'.repeat(32),online={online:true}
-const post={id,category:'cleaning',title:'Clean',address:'Sample unit',schedule:{start:'2027-06-01T10:00',end:'2027-06-02T10:00',rate:350}}
+const pin={lat:10,lon:76}
+const post={id,pin,category:'cleaning',title:'Clean',address:'Sample unit',schedule:{start:'2027-06-01T10:00',end:'2027-06-02T10:00',rate:350}}
 const customer=(...a)=>rpc(1,'customer',...a)
 const worker=(...a)=>rpc(2,'provider',...a)
 const second=(...a)=>rpc(3,'provider',...a)
@@ -35,6 +36,8 @@ const photo='data:image/jpeg;base64,/9j/2Q==',voice='data:audio/webm;base64,GkXf
 assert.throws(()=>customer('post',{...post,photo:'data:text/html;base64,YWJjZA=='}))
 assert.throws(()=>customer('post',{...post,photo,extraPhotos:[voice]}))
 assert.throws(()=>customer('post',{...post,photo,extraPhotos:Array(6).fill(photo)}))
+assert.throws(()=>customer('post',{...post,pin:{lat:91,lon:76}}))
+assert.throws(()=>customer('post',{...post,pin:{lat:10}}))
 const created=customer('post',{...post,photo,extraPhotos:[photo,photo],voice}).jobs[0]
 assert.equal(created.extraPhotos.length,2)
 assert.equal(customer('media',{file:created.extraPhotos[1]}).media,photo)
@@ -45,6 +48,8 @@ assert.throws(()=>worker('media',{file:created.photo}))
 assert.throws(()=>rpc(3,'customer','media',{file:created.photo}))
 assert.throws(()=>sql('set role authenticated;select * from helpaura_private.pilot_media'))
 assert.equal(worker().jobs[0].address,'Shared after acceptance')
+assert.equal(worker().jobs[0].pin,undefined)
+assert.deepEqual(created.pin,pin)
 assert.throws(()=>worker('bid',{id,bid,rate:490}))
 assert.equal(rpc(3,'customer').jobs.length,0)
 assert.throws(()=>rpc(3,'customer','cancel',{id,reason:'other',travel:0}))
@@ -60,6 +65,7 @@ assert.equal(second().jobs.length,0)
 assert.throws(()=>second('media',{file:created.photo}))
 assert.throws(()=>second('depart',{id}))
 assert.equal(worker().jobs[0].address,post.address)
+assert.deepEqual(worker().jobs[0].pin,pin)
 const direct={...post,id:'d'.repeat(32),category:'plumber',providerId:sql('select handle from helpaura_private.pilot_workers where uid=\''+user(2)+'\'')}
 worker('sync',{name:'Maya',trade:'plumber',trades:['plumber'],hourly:350})
 worker('presence',{online:false})
@@ -107,12 +113,29 @@ assert.equal(cancelled.cancelled.refund,11760)
 assert.equal(cancelled.cancelled.deduction,0)
 assert.throws(()=>worker('depart',{id}))
 const trip={id:direct.id}
+assert.throws(()=>worker('travel_update',{...trip,metres:100}))
+assert.throws(()=>worker('pin',{...trip,pin}))
+customer('pin',{...trip,pin})
 const travel=mine(worker('depart',trip),direct.id).departed
+const report={...trip,metres:1650,seconds:225,lat:20,lon:72}
+assert.throws(()=>customer('travel_update',report))
+assert.throws(()=>second('travel_update',report))
+assert.throws(()=>worker('travel_update',{...report,metres:-1}))
+assert.throws(()=>customer('pin',{...trip,pin}))
+worker('travel_update',report)
+worker('travel_update',{...report,metres:825,seconds:120})
+const progress=mine(customer(),trip.id).trip
+assert.deepEqual(Object.keys(progress).sort(),['at','initial','metres','seconds'])
+assert.equal(progress.initial,1650)
+assert.equal(progress.metres,825)
 assert.throws(()=>worker('worker_cancel',{...trip,reason:'Too late'}))
 assert.throws(()=>worker('complete',trip))
 assert.throws(()=>worker('start_work',trip))
 const arrival=mine(worker('arrive',trip),direct.id)
 assert.ok(arrival.arrivedAt)
+assert.equal(arrival.trip,undefined)
+assert.equal(arrival.pin,undefined)
+assert.throws(()=>worker('travel_update',report))
 assert.ok(!('arrivalCode' in arrival))
 const code=mine(customer(),direct.id).arrivalCode
 assert.match(code,/^[0-9]{4}$/)
@@ -175,10 +198,30 @@ async function open(role,n){
     localStorage.setItem(key,JSON.stringify({users,jobs:[],session:''}))
   },{origin,own:user(n),other:user(3)})
   await page.addInitScript(()=>{window.HelpAuraGoogle={open(value){window.challengeSent=value}}})
+  await page.addInitScript(()=>{
+    window.routeCalls=0
+    window.watching=false
+    Object.defineProperty(navigator,'geolocation',{value:{
+      getCurrentPosition(ok){ok({coords:{latitude:10,longitude:76,accuracy:8},timestamp:Date.now()})},
+      watchPosition(ok){
+        window.watching=true
+        window.moveGPS=lat=>ok({coords:{latitude:lat,longitude:76,accuracy:8},timestamp:Date.now()})
+        queueMicrotask(()=>window.moveGPS(9.98))
+        return 24
+      },
+      clearWatch(id){if(id===24)window.watching=false}
+    }})
+  })
   await page.route('**/*',async route=>{
     const req=route.request()
     if(req.url()==='https://test.invalid/')return route.fulfill({body:html,contentType:'text/html'})
     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,content-type,authorization','access-control-allow-methods':'POST,OPTIONS'}
+    if(req.url().startsWith('https://tile.openstreetmap.org/'))return route.fulfill({contentType:'image/png',body:readFileSync('android-preview/src/main/res/drawable-nodpi/launcher.png')})
+    if(req.url().startsWith('https://routing.openstreetmap.de/')){
+      assert.equal(role,'provider')
+      await page.evaluate(()=>window.routeCalls++)
+      return route.fulfill({headers,json:{routes:[{geometry:{coordinates:[[76,9.98],[76,9.99],[76,10]]},legs:[{annotation:{distance:[1000,1000],duration:[180,180]}}]}]}})
+    }
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
     if(offline){
       const action=req.postDataJSON()?.p_action
@@ -229,6 +272,9 @@ try{
   assert.equal(await p.locator('[data-act="modal:alerts"] i').count(),0)
   assert.equal(await p.evaluate(()=>window.alerts.filter(a=>a.body.includes('Repair kitchen tap')).length),1)
   await click(c,'tab:emergency');await click(c,'sample-issue')
+  await click(c,'pick-pin')
+  await c.locator('[data-gps]').click()
+  await c.locator('[data-save-pin]').click()
   await click(c,'camera');await click(c,'camera-allow')
   await c.waitForFunction(()=>document.querySelector('video')?.videoWidth>0)
   await click(c,'capture');await click(c,'camera-use')
