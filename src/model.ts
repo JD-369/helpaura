@@ -5,7 +5,7 @@ import { rateTotal, type RateUnit, refundFor, type Schedule, type Cancellation }
 export type Role = 'customer' | 'provider'
 export type Bid={id:string,provider:string,name:string,rate:number,total:number,sample?:boolean}
 export type Job = Journey & {
-  pin?:Pin,trip?:Trip,
+  pin?:Pin,trip?:Trip,nearbyKm?:number,
   delivery?:'received'|'shown'|'opened', postedAt?:number, completedAt?:number, quotes?:Bid[],selectedQuote?:string,
   id:string, owner:string, title:string, details:string, category:string, address:string,
   date:string, budget:number, urgent:boolean, phone:string, assigned?:string, completed?:string,
@@ -17,7 +17,7 @@ export type Account = {
   registered?:boolean,trades?:string[],days?:string[],from?:string,to?:string,rate?:number,rateUnit?:RateUnit,sharePortrait?:boolean,idType?:string,
   about?:string,documents?:{id:string,kind:string,name:string}[],alerted?:string[],
   temporarySession?:boolean, verifiedId?:string, id:string, name:string, role:Role, contact:string, salt:string, hash:string, trade:string,
-  addresses?:{city:string,address:string,pin?:Pin}[], city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
+  ratingReminded?:string[],addresses?:{city:string,address:string,pin?:Pin,nickname?:string}[], city:string, portrait?:string, address?:string, phone?:string, email?:string, favorites:string[], bookings:Booking[], notices:typeof notifications,
   activity?:Record<string,string[]>, unread:number, online:boolean, chats:Record<string,{mine:boolean,text:string}[]>
 }
 export function savedPlaces(u:Account){
@@ -25,9 +25,13 @@ export function savedPlaces(u:Account){
   return u.address&&!places.some(p=>p.city===u.city&&p.address===u.address)?
     [...places,{address:u.address,city:u.city}]:places
 }
-export function choosePlace(u:Account,city:string,address:string,pin?:Pin){
+export function activePlace(u:Account){
+  return savedPlaces(u).find(p=>p.city===u.city&&p.address===u.address)
+}
+export function choosePlace(u:Account,city:string,address:string,pin?:Pin,nickname?:string){
   const places=savedPlaces(u)
-  u.addresses=address?[{city,address,pin},...places.filter(p=>p.city!==city||p.address!==address)]:places
+  nickname??=places.find(p=>p.address===address&&p.city===city)?.nickname
+  u.addresses=address?[{city,address,pin,nickname},...places.filter(p=>p.city!==city||p.address!==address)]:places
   u.city=city
   u.address=address
 }

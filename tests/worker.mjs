@@ -18,7 +18,7 @@ try{
   await act('step:2');await act('role:provider');await act('demo')
   assert.deepEqual(await p.locator('nav button').allTextContents(),['Home','Bookings','Earnings','Requests','Profile'])
   await p.locator('.slides').waitFor()
-  await act('modal:location');await act('city:1')
+  await act('modal:location');assert.equal(await p.locator('#set-location').count(),0);await act('close')
   await act('modal:alerts');await act('close')
   await act('online')
   assert.equal(await p.locator('.availability').getAttribute('aria-checked'),'false')

@@ -5,7 +5,7 @@ import { bookingRef, ui, sheetView } from './views.ts'
 type AlertsBridge={
   enable:()=>void,clear:()=>void,allowed:()=>boolean,
   show:(key:string,title:string,body:string,ring:boolean)=>void,
-  stopRing:()=>void,pending:()=>boolean
+  stopRing:()=>void,pending:()=>boolean,destination?:()=>string,unbind?:()=>void,subscription?:()=>string
 }
 export const phoneAlerts=(window as Window & {HelpAuraAlerts?:AlertsBridge}).HelpAuraAlerts
 let bannerTimer=0
@@ -17,12 +17,14 @@ function popupNotice(key:string,title:string,body:string,ring=false){
   if(document.hidden||ring||ui.modal==='alerts')return
   let banner=document.querySelector<HTMLElement>('#activity-banner')
   if(!banner){
-    banner=document.createElement('aside')
+    banner=document.createElement('button')
+    banner.dataset.act='banner'
     banner.id='activity-banner'
     banner.setAttribute('role','status')
     document.body.append(banner)
   }
   const message=title+' · '+body
+  banner.dataset.key=key
   banner.dataset.message=message
   banner.setAttribute('aria-label',message)
   banner.hidden=false
@@ -69,6 +71,7 @@ function displayChanges(u:Account){
 }
 export function callNotice(j:Job,id:string,title:string,ring=false){
   const u=current()
+  id=j.id+':call:'+id
   if(!u||u.notices.some(n=>n.id===id))return
   postNotice(u,id,title,bookingRef(j.id)+' · '+j.title,ring)
   displayChanges(u)

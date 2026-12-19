@@ -53,6 +53,25 @@ create index if not exists pilot_signals_job on helpaura_private.pilot_signals(j
 alter table helpaura_private.pilot_signals enable row level security;
 revoke all on helpaura_private.pilot_signals from public,anon,authenticated;
 
+-- Distances use a coarse 0.02 degree grid. The roster never includes a worker pin.
+create or replace function helpaura_private.nearby_km(a jsonb,b jsonb)
+returns integer language sql immutable strict set search_path='' as $$
+  select greatest(1,round(6371*acos(least(1,greatest(-1,
+    sin(radians(y1))*sin(radians(y2))+cos(radians(y1))*cos(radians(y2))*cos(radians(x1-x2))))))::integer)
+  from (select (a->>'lat')::float8 y1,(a->>'lon')::float8 x1,
+    round((b->>'lat')::numeric*50)::float8/50 y2,round((b->>'lon')::numeric*50)::float8/50 x2) p
+  where y1 is not null and y2 is not null and x1 is not null and x2 is not null
+$$;
+revoke all on function helpaura_private.nearby_km(jsonb,jsonb) from public,anon,authenticated;
+
+create table if not exists helpaura_private.push_devices(
+  token text primary key, actor uuid not null references auth.users(id) on delete cascade,
+  role text not null check(role in ('customer','provider')), binding uuid not null,
+  seen timestamptz not null default now()
+);
+alter table helpaura_private.push_devices enable row level security;
+revoke all on helpaura_private.push_devices from public,anon,authenticated;
+
 create or replace function helpaura_private.run_work(p_role text, p_action text, p_payload jsonb, p_revision bigint)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -71,6 +90,7 @@ declare
   jid text := p_payload->>'id';
   j jsonb;
   destination jsonb;
+  area jsonb;
   s jsonb;
   mins int;
   price numeric;
@@ -140,6 +160,19 @@ begin
     end loop;
     files:=files||jsonb_build_object('extraPhotos',extra_ids);
   end if;
+  if p_action='sync' and p_payload ? 'area' and p_payload->'area'<>'null'::jsonb then
+    if jsonb_typeof(p_payload#>'{area,lat}') is distinct from 'number' or jsonb_typeof(p_payload#>'{area,lon}') is distinct from 'number'
+      or abs((p_payload#>>'{area,lat}')::numeric)>85 or abs((p_payload#>>'{area,lon}')::numeric)>180 then raise exception 'Invalid area'; end if;
+    area:=jsonb_build_object('lat',round((p_payload#>>'{area,lat}')::numeric*50)/50,
+      'lon',round((p_payload#>>'{area,lon}')::numeric*50)/50);
+  end if;
+  if p_action='sync' and p_payload ? 'device' then
+    if length(coalesce(p_payload#>>'{device,token}','')) not between 30 and 512 or (p_payload#>>'{device,token}') !~ '^[A-Za-z0-9_:-]+$' then raise exception 'Invalid device'; end if;
+    insert into helpaura_private.push_devices as d(token,actor,role,binding)
+    values(p_payload#>>'{device,token}',actor,p_role,(p_payload#>>'{device,binding}')::uuid)
+    on conflict(token) do update set actor=excluded.actor,role=excluded.role,binding=excluded.binding,seen=now()
+      where (d.actor,d.role,d.binding) is distinct from (excluded.actor,excluded.role,excluded.binding) or d.seen<now()-interval '12 hours';
+  end if;
   if worker then
     if coalesce(label_input,'')='' then label_input:='Service provider'; end if;
     if coalesce(trade_input,'') !~ '^[a-zA-Z0-9_-]{1,40}$' then trade_input:='plumber'; end if;
@@ -160,6 +193,7 @@ begin
          or length(decode(substr(portrait,24),'base64'))<4) then raise exception 'Invalid portrait'; end if;
       profile_input:=jsonb_strip_nulls(jsonb_build_object('trades',p_payload->'trades','rate',price,'unit',billing,
         'hourly',case when billing='hour' then price end,'portrait',portrait,
+        'area',case when p_payload ? 'area' then area else me.profile->'area' end,
         'city',left(p_payload->>'city',100),'about',left(p_payload->>'about',600),'hours',left(p_payload->>'hours',80)));
     end if;
     if p_action='sync' and (me.profile<>profile_input or me.seen < now()-interval '8 seconds' or me.label<>label_input or me.trade<>trade_input) then
@@ -379,6 +413,7 @@ begin
   select coalesce(jsonb_agg(
     case when not worker then b.body-'attempts'-'retryAt' else
       ((case when b.body ? 'assigned' then b.body else b.body-'pin'-'trip' end)-'delivery'-'quotes'-'arrivalCode'-'attempts'-'retryAt') || jsonb_build_object(
+        'nearbyKm',helpaura_private.nearby_km(me.profile->'area',b.body->'pin'),
         'address',case when b.body ? 'assigned' then b.body->>'address' else 'Shared after acceptance' end,
         'delivery',b.receipts->>me.handle::text,
         'quotes',coalesce((select jsonb_agg(q) from jsonb_array_elements(b.body->'quotes') q
@@ -389,11 +424,17 @@ begin
       (worker and (b.target=me.handle or (b.target is null and b.customer<>actor and not (b.body ? 'cancelled')))))
       and (b.body ?| array['assigned','cancelled'] or coalesce((b.body->>'expiresAt')::bigint,ts+1)>ts);
   if not worker then
-    select coalesce(jsonb_agg(w.profile||jsonb_build_object('id',w.handle,'name',w.label,'trade',w.trade,
+    select coalesce(jsonb_agg((w.profile-'area')||jsonb_build_object('id',w.handle,'name',w.label,'trade',w.trade,
+      'rating',reviews.stars,'reviewCount',reviews.total,'nearbyKm',helpaura_private.nearby_km(area,w.profile->'area'),
       'available',w.online and w.seen>now()-interval '25 seconds') order by w.handle),'[]'),
       coalesce(bool_or(w.online and w.seen>now()-interval '25 seconds'),false)
       into roster,connected from helpaura_private.pilot_workers w
       join auth.users a on a.id=w.uid join helpaura_private.pilot_members m on m.email=lower(a.email)
+      cross join lateral (
+        select round(avg((rated.body#>>'{review,rating}')::numeric),1) stars,count(*) total
+        from helpaura_private.pilot_jobs rated where rated.target=w.handle and rated.body ? 'completed'
+          and rated.body ? 'review' and not (rated.body ? 'cancelled')
+      ) reviews
       where m.enabled and a.email_confirmed_at is not null and w.uid<>actor;
   else
     connected:=me.online;

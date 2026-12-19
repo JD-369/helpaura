@@ -1,4 +1,4 @@
-import { androidPreview, selectedPin, setPin } from './location.ts'
+import { fillPinnedAddress, androidPreview, selectedPin, setPin } from './location.ts'
 import { roundedPin, validPin, type Pin, type Road } from './routing.ts'
 import { current, db, archived, save, type Job } from './model.ts'
 import { cloudAction, inCloud } from './cloud.ts'
@@ -55,12 +55,12 @@ const towns:Record<string,LatLng>={kochi:[9.972,76.284],bengaluru:[12.972,77.594
 let searchTime=0
 export function pickDestination(form:HTMLFormElement|null,job:Job|undefined,refresh:()=>void){
   const u=current()
-  if(!u||u.role!=='customer'||!form&&(!job||job.owner!==u.id||archived(job)||job.arrivedAt||job.pin&&job.departed))return
+  if(!u||u.role!=='customer'&&form?.id!=='set-location'||!form&&(!job||job.owner!==u.id||archived(job)||job.arrivedAt||job.pin&&job.departed))return
   const pin=form?selectedPin(form):job?.pin
   const city=form?.querySelector<HTMLInputElement>('[name=city]')?.value||u.city
   const center=towns[city.split(',')[0].trim().toLowerCase()]
-  showMap(mapHeader('Pin the work location')+`
-    <small>Drag the map or tap the entrance. The assigned worker will see this pin.</small>
+  showMap(mapHeader(form?.id==='set-location'?'Pin your address':'Pin the work location')+`
+    <small>Drag the map or tap the entrance. ${u.role==='customer'?'The assigned worker will see the job pin.':'Only your approximate service area is shared.'}</small>
     <div class="line place-find"><input type="search" maxlength="120" aria-label="Search for a landmark" placeholder="Street, landmark or town"><button type="button" class="round" data-find aria-label="Find place">${icon('Search',18)}</button></div>
     <div class="place-matches"></div>
     ${mapCanvas()}
@@ -133,7 +133,10 @@ export function pickDestination(form:HTMLFormElement|null,job:Job|undefined,refr
     const c=map.getCenter(),dest=roundedPin(c.lat,c.lng)
     if(!validPin(dest)||!chosen||map.getZoom()<15)return
     if(form){
-      if(form.isConnected)setPin(form,dest)
+      if(form.isConnected){
+        setPin(form,dest)
+        if(form.id==='set-location')void fillPinnedAddress(form,dest)
+      }
     }else if(job){
       const live=db.jobs.find(j=>j.id===job.id)
       if(!live||live.owner!==u.id||archived(live)||live.arrivedAt||live.pin&&live.departed)return
@@ -207,6 +210,8 @@ export function expandRoute(address:string){
   showMap(mapHeader('Route to work')+`<div class="route-summary"></div>${mapCanvas()}
     <div class="row"><div><small>Work location</small><strong>${esc(address)}</strong></div>
     <button class="link" data-fit type="button">Fit route</button></div>
+    <a class="primary yellow line maps-link" href="https://www.google.com/maps/dir/?api=1&amp;destination=${inlineRoad.goal.lat}%2C${inlineRoad.goal.lon}&amp;travelmode=driving&amp;dir_action=navigate">Open in Google Maps ${icon('ArrowRight',17)}</a>
+    <small>Live updates pause while HelpAura is in the background.</small>
     <small>Driving route by OSRM · No live traffic</small>`)
   fullRoad=newRoadMap(mapDialog,inlineRoad.goal)
   disposeMap=()=>{fullRoad?.map.remove();fullRoad=undefined}

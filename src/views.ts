@@ -4,7 +4,7 @@ import { workNow, workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
 import { androidPreview } from './location.ts'
 import { maxPhotos, voicePlayer } from './media.ts'
-import { canQuote, savedPlaces } from './model.ts'
+import { canQuote, activePlace, savedPlaces } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
 import { icons } from './icons.ts'
 import { billableText, rateUnits, type RateUnit, refundFor, travelDeduction, durationText } from './pricing.ts'
@@ -23,7 +23,7 @@ export const button=(action:string,content:string,cls='',label='',attr='')=>`<bu
 const circle=(action:string,name:string,label:string)=>button(action,icon(name),'round',label)
 const header=(title:string,back='',right='')=>`<header>${back?circle(back,'ArrowLeft','Go back'):''}<h1>${title}</h1>${right}</header>`
 const avatar=(name:string,cls='')=>`<span class="avatar tone${name.length%3} ${cls}">${esc(getInitials(name))}</span>`
-const rating=(p:Provider)=>sharedWork?'<span>Test profile</span>':`<span class="line">${icon('Star',16,'gold fill')} ${p.rating.toFixed(1)} <span class="muted">/5</span></span>`
+const rating=(p:Provider)=>sharedWork&&!p.reviewCount?'<small>No ratings yet</small>':`<span class="line">${icon('Star',16,'gold fill')} ${p.rating.toFixed(1)} <span class="muted">/5</span></span>`
 const verified=(p:Provider)=>p.verified?`<span aria-label="Verified">${icon('BadgeCheck',17,'gold')}</span>`:''
 const rateLabel=(amount?:number,unit:RateUnit='hour')=>amount?formatPrice(amount)+'/'+unit:'Rate on request'
 const price=(p:Provider)=>p.price?`<strong>${formatPrice(p.price)}</strong><span class="muted">/${p.priceUnit}</span>`:'<strong class="unpriced">Rate on request</strong>'
@@ -65,7 +65,7 @@ export function refreshQuoteCounts(){
 }
 function nav(){
   const items=current().role==='provider'?workerTabs:tabs
-  const page=['favorites','transactions','privacy','terms'].includes(ui.page)?'profile':ui.page
+  const page=['favorites','transactions','privacy','terms','performance'].includes(ui.page)?'profile':ui.page
   const index=items.findIndex(([id])=>id===page)
   return `<nav aria-label="Main" data-index="${index}">
     <div class="nav-lens ${page==='emergency'?'alert-lens':''}" style="--index:${index}" aria-hidden="true"></div>
@@ -133,7 +133,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.24</p></main>`
+      <p class="note">HelpAura 1.25</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -175,14 +175,20 @@ function card(p:Provider){
     ${workerAvatar(p.name,p.portrait,p.id)}
     <span class="availability-label ${p.available?'ready':''}">${p.available?'Available':'Busy'}</span></span>
     <span class="provider-name"><strong class="line">${esc(p.name)} ${verified(p)}</strong><small>${esc(p.job)}</small></span>
-    <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km'}</span>
+    <span class="line tiny muted">${icon('MapPin',14)} ${sharedWork?esc(p.location)+(p.distanceKm?' · ~'+p.distanceKm+' km':''):p.location+' · '+p.distanceKm+' km'}</span>
     <span class="row border">${rating(p)} <span>${price(p)}</span></span>`,'provider card')
 }
 export function results(){
   const u=current(), filtered=providers.filter(p=>(sharedWork||u.city===locations[0]) && (!ui.category||p.category===ui.category||p.trades?.includes(ui.category)) &&
     [p.name,p.job,p.location,...p.skills].join(' ').toLowerCase().includes(ui.query.trim().toLowerCase()))
+  if(sharedWork)filtered.sort((a,b)=>distanceRank(a)-distanceRank(b))
+  function distanceRank(p:Provider){
+    if(p.distanceKm>0)return p.distanceKm
+    return u.city.split(',')[0].trim().toLowerCase()===p.location.split(',')[0].trim().toLowerCase()?5000:10000
+  }
   const title=categories.find(c=>c.id===ui.category)?.label
-  return `<div class="row"><h2>${title?title+' services':sharedWork?'Service providers':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
+  const nearby=sharedWork&&activePlace(u)?.pin&&filtered.some(p=>p.distanceKm>0)
+  return `<div class="row"><h2>${title?title+' services':nearby?'Nearest providers':sharedWork?'Service providers':'Top providers near you'}</h2>${ui.category||ui.query?button('clear','Clear','muted'):''}</div>
   ${filtered.length?`<div class="rail">${filtered.map(card).join('')}</div>`:empty(sharedWork?'No matching workers yet. Post a request or ask a tester to sign in as a provider.':u.city!==locations[0]?'Sample providers are available in Kochi. Change your location or post a job.':'No matches. Try another search or post a job.')+button('request','Post a job'+icon('ArrowRight',16),'link line center wide')}`
 }
 
@@ -266,9 +272,9 @@ const cityInput=(blank=false)=>`<label>City and state<input required name="city"
   <datalist id="city-options">${locations.map(city=>`<option value="${esc(city)}"></option>`).join('')}</datalist>`
 function pinAction(fresh=false){
   const u=current()
-  if(u.role!=='customer')return ''
+  if(u.role!=='customer'&&!fresh)return ''
   const pin=!fresh&&savedPlaces(u).find(p=>p.address===u.address&&p.city===u.city)?.pin
-  return `<div class="pin-action"><div class="line">${button('pick-pin',icon('MapPin',17)+'<span data-pin-label>'+(pin?'Pin set · Adjust on map':'Set map pin')+'</span>','line link')}<button type="button" data-act="clear-pin" class="link" ${pin?'':'hidden'}>Clear pin</button></div><small>For directions and live ETA. Only your assigned worker sees the pin.</small></div>`
+  return `<div class="pin-action"><div class="line">${button('pick-pin',icon('MapPin',17)+'<span data-pin-label>'+(pin?'Pin set · Adjust on map':'Set map pin')+'</span>','line link')}<button type="button" data-act="clear-pin" class="link" ${pin?'':'hidden'}>Clear pin</button></div><small>${u.role==='provider'?'Used to sort nearby jobs. Your exact pin stays on this device.':'For directions and live ETA. Only the assigned worker sees the job pin.'}</small></div>`
 }
 const addressField=(urgent=false)=>geoAction()+field('address',urgent?'Exact address':'Service address','House / flat, street, area','text',`maxlength="200" value="${esc(current().address||'')}"`)+pinAction()
 const cancelInfo=`<div class="policy">${icon('CircleAlert',17)}<span>${policy}</span></div>`
@@ -396,7 +402,7 @@ function homeTop(){
   const u=current()
   return `<div class="row masthead">
   <span class="wordmark">Help<span>Aura</span></span>
-  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><strong class="line"><span class="location-text">${esc(u.address||u.city)}</span> ${icon('ChevronDown',14)}</strong></span>`,'location')}
+  ${button('modal:location',`<span class="pin">${icon('MapPin',17)}</span><span><strong class="line"><span class="location-text">${esc(activePlace(u)?.nickname||u.address||u.city)}</span> ${icon('ChevronDown',14)}</strong></span>`,'location')}
   ${button('modal:alerts',icon('Bell')+(u.unread?'<i></i>':''),'round','Notifications, '+u.unread+' new')}</div>
   <div class="promo" role="region" aria-label="Service offers">
     ${button('pause-offers','<span></span>','offer-pause','Pause offers','aria-pressed="false"')}
@@ -418,8 +424,8 @@ function detail(){
   const active=db.jobs.find(j=>j.providerId===ui.provider&&j.owner===db.session&&canContact(j))
   const p=selected(), fav=current().favorites.includes(p.id)
   return `<main>${header('Provider profile','back',button('favorite',icon('Heart',20,fav?'fill danger':''),'round',fav?'Remove from favourites':'Add to favourites',`aria-pressed="${fav}"`))}
-  <div class="stack spaced inset"><section class="dark profileHero">${workerAvatar(p.name,p.portrait,p.id,'large')}<h2 class="line">${esc(p.name)} ${verified(p)}</h2>
-  <p class="line">${p.job} <span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></p><p class="line">${icon('MapPin',15)} ${sharedWork?esc(p.location):p.location+' · '+p.distanceKm+' km away'}</p>
+  <div class="stack spaced inset"><section class="dark profileHero">${workerAvatar(p.name,p.portrait,p.id,'large')}<div class="score-pill">${rating(p)}${p.reviewCount?' · '+p.reviewCount+(p.reviewCount===1?' rating':' ratings'):''}</div><h2 class="line">${esc(p.name)} ${verified(p)}</h2>
+  <p class="line">${p.job} <span class="badge ${p.available?'':'grey'}">${p.available?'Available':'Busy'}</span></p><p class="line">${icon('MapPin',15)} ${sharedWork?esc(p.location)+(p.distanceKm?' · ~'+p.distanceKm+' km':''):p.location+' · '+p.distanceKm+' km away'}</p>
   ${p.pcc?`<div class="pcc line">${icon('ShieldCheck',16)} Police clearance certificate (PCC)</div>`:''}
   ${sharedWork?'':stats([['Rating',p.rating+'/5'],['Experience',p.experienceYears+' yrs'],['Jobs done',p.jobsDone+'+']])}</section>
   <section><h3>About the work</h3><p>${esc(p.description)}</p>${p.hours?`<p>${esc(p.hours)}</p>`:''}<div class="chips">${p.skills.map(s=>`<span>${esc(s)}</span>`).join('')}</div></section>
@@ -458,7 +464,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.24</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.25</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -512,6 +518,29 @@ function themeSwitch(){
   const dark=document.documentElement.dataset.theme==='dark'
   return button('theme','<strong>Dark mode</strong><span class="slider"><span></span></span>','card row wide','Dark mode','role="switch" aria-checked="'+dark+'"')
 }
+function performancePage(){
+  const jobs=db.jobs.filter(j=>j.assigned===db.session&&j.completed&&!j.cancelled&&j.owner!=='sample')
+    .sort((a,b)=>(b.completedAt||0)-(a.completedAt||0))
+  const reviews=jobs.filter(j=>j.review)
+  const average=reviews.length?(reviews.reduce((n,j)=>n+j.review!.rating,0)/reviews.length).toFixed(1):'—'
+  return header('My performance','back')+`<div class="inset stack">
+    <section class="dark performance"><small>Overall rating</small><h1>${icon('Star',24,'gold fill')} ${average} <small>/ 5</small></h1>
+    <p>${reviews.length} ${reviews.length===1?'rating':'ratings'} · ${jobs.length} completed ${jobs.length===1?'job':'jobs'}</p></section>
+    <h2>Customer reviews</h2>
+    ${reviews.map(j=>`<article class="card stack"><div class="row"><strong>${esc(j.title)}</strong><span class="line">${icon('Star',17,'gold fill')} ${j.review!.rating}/5</span></div>
+      <small>${bookingRef(j.id)} · ${esc(/^\d{4}-\d\d-\d\d$/.test(j.completed!)?displayDate(j.completed!):j.completed!)}</small>
+      ${j.review!.comment?`<p>${esc(j.review!.comment)}</p>`:''}
+      ${j.review!.photo?mediaTag(j.review!.photo,true):''}</article>`).join('')||empty('Ratings from completed jobs will appear here.')}
+    </div>`
+}
+function bookingAddress(){
+  const u=current()
+  const place=activePlace(u)
+  return `<div class="fixed-place"><span class="line">${icon('MapPin',18)} <strong>${esc(place?.nickname||'Service address')}</strong></span>
+    <input name="address" readonly aria-label="Selected address" value="${esc(u.address||'')}" hidden>
+    <p>${esc(u.address||'Choose a saved address to book this worker.')}</p>
+    <small>${esc(u.city)} · Selected on Home</small></div>`
+}
 function profile(){
   const u=current()
   const links=[['favorites','Heart','Favourite workers'],['transactions','Receipt','Transactions'],['privacy','ShieldCheck','Privacy policy'],['terms','FileText','Terms & conditions']]
@@ -519,11 +548,11 @@ function profile(){
     const worker=u.role==='provider'
     const identity=portrait()+`<span class="profile-name"><strong>${esc(u.name)}</strong><small>${worker?'Service provider':'Customer'}</small></span>`
     const edit='<span class="line badge">'+icon('Pencil',15)+' Edit</span>'
-    const menu=links.slice(worker?2:0).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')
+    const menu=(worker?button('page:performance',icon('Star')+'<span>My performance</span>'+icon('ChevronRight',17)):'')+links.slice(worker?2:0).map(([id,s,label])=>button('page:'+id,icon(s)+`<span>${label}</span>${id==='favorites'?u.favorites.length:''}`+icon('ChevronRight',17))).join('')
     const temporary=inCloud()&&!sharedWork
     return header('My profile')+`<div class="stack inset">
       ${button('modal:edit',identity+edit,'card line profile-link','Edit profile','aria-haspopup="dialog"')}
-      ${themeSwitch()}<div class="card menu">${button('modal:location',icon('MapPin')+'<span>Saved addresses</span>'+savedPlaces(u).length+icon('ChevronRight',17))}${menu}</div>
+      ${themeSwitch()}<div class="card menu">${button('modal:manage-places',icon('MapPin')+'<span>Saved addresses</span>'+savedPlaces(u).length+icon('ChevronRight',17))}${menu}</div>
       ${!otpEnabled&&!paired?testOptions():''}
       ${button('logout',icon('LogOut',18)+(worker&&temporary?' Disconnect':' Log out'),'primary wide outline')}
       ${temporary?'':button('modal:remove',icon('Trash2',17)+' Delete account','line danger center')}</div>`
@@ -536,7 +565,7 @@ function profile(){
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
   if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Shared profile photos are visible to customers. Identity and training documents stay on this device. Removing this login clears both local profiles and documents on this device. Shared records and other devices are unaffected.</p>'
   else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
-  if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Place searches go to Photon. OpenStreetMap provides map tiles. During a journey, OSRM receives the worker and work site coordinates for driving directions. The customer receives distance and estimated time. Map data © OpenStreetMap contributors.</p>'
+  if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Place searches go to Photon. Saved pins are rounded to an approximate area to sort nearby results. Google Maps receives the destination when you open directions. OpenStreetMap provides map tiles. During a journey, OSRM receives the worker and work site coordinates for driving directions. The customer receives distance and estimated time. Map data © OpenStreetMap contributors.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
 }
@@ -550,7 +579,7 @@ function bidder(b:Bid,j:Job){
   const about=p?.description||local?.about
   const city=p?.location||local?.city
   const pricing=p?rateLabel(p.price,p.priceUnit):rateLabel(local?.rate,local?.rateUnit)
-  return {name,photo,hours,skills,about,city,pricing,id:p?.id}
+  return {name,photo,hours,skills,about,city,pricing,id:p?.id,score:p?rating(p):''}
 }
 function quoteCard(j:Job,b:Bid,pro:boolean){
   const w=bidder(b,j)
@@ -568,7 +597,7 @@ function workerPreview(j:Job,b:Bid){
   return `<form id="choose">
     <div class="preview-body stack">
       <div class="line">${workerAvatar(w.name,w.photo,w.id)}
-        <div><h3>${esc(w.name)}</h3>${w.city?`<small class="line">${icon('MapPin',14)}${esc(w.city)}</small>`:''}</div>
+        <div><h3>${esc(w.name)}</h3>${w.score}${w.city?`<small class="line">${icon('MapPin',14)}${esc(w.city)}</small>`:''}</div>
       </div>
       <div class="chips">${w.skills.map(skill=>`<span>${esc(skill)}</span>`).join('')}</div>
       ${w.about?`<p>${esc(w.about)}</p>`:''}
@@ -616,7 +645,7 @@ function customerCode(j:Job){
 function workPanel(j:Job,pro:boolean){
   if(!j.assigned||j.cancelled)return ''
   if(j.completed){
-    if(!j.review)return j.workEndedAt?`<section class="stack job-progress">${workDuration(j)}<strong>Customer confirmed completion</strong></section>`:''
+    if(!j.review)return j.workEndedAt?`<section class="stack job-progress">${workDuration(j)}<strong>Customer confirmed completion</strong>${pro?'':button('rate:'+j.id,icon('Star',17)+' Rate service','primary yellow line')}</section>`:''
     return `<section class="stack job-progress">${workDuration(j)}
       <strong class="line">${icon('Star',18,'gold fill')} ${j.review.rating} / 5 · Customer confirmed</strong>
       ${j.review.comment?`<p>${esc(j.review.comment)}</p>`:''}
@@ -658,8 +687,8 @@ function reviewForm(j:Job){
     </fieldset>
     <label>Comment (optional)<textarea rows="2" name="comment" maxlength="600" placeholder="How did the work go?"></textarea></label>
     ${inCloud()&&!sharedWork?'':photoInput('Review photo (optional)')}
-    <small>Feedback is optional. The worker has already been credited.</small>
-    ${submit('Send rating','yellow')}${button('close','Skip','link center')}</form>`
+    <small>The worker has already been credited. You can rate later from this job.</small>
+    ${submit('Send rating','yellow')}${button('close','Rate later','link center')}</form>`
 }
 // A stable display reference for both participants. All operations still use the full ID.
 export function bookingRef(id:string){
@@ -681,7 +710,7 @@ function jobCard(j:Job,pro:boolean){
   const locked=pro&&!current().online
   const worker=!j.assigned&&!j.providerId?'Awaiting provider':
     pro&&sharedWork?current().name:providerName(j)
-  const kind=(j.urgent?'Emergency · ':'')+categoryName(j.category)
+  const kind=(j.urgent?'Emergency · ':'')+categoryName(j.category)+(pro&&j.nearbyKm?' · ~'+j.nearbyKm+' km':'')
   const title=j.urgent&&j.title===j.details?j.title.split(/[\n.!?]/)[0].trim().slice(0,72):j.title
   const summary=`<span class="row job-meta"><span class="job-type">${esc(kind)}</span>${statusLabel(j)}</span>
     <strong>${esc(title||kind)}</strong>
@@ -743,7 +772,7 @@ function ledger(){
 function earnings(){
   const {entries,total,daily,count}=ledger()
   const pending=db.jobs.filter(j=>j.assigned===db.session&&needsReview(j)).length
-  return header('Earnings','back')+`<div class="inset stack">
+  return header('Earnings','back',button('page:performance','My performance','link push'))+`<div class="inset stack">
     <section class="dark income"><small>Total earnings</small><strong>${formatPrice(total)}</strong>
     ${stats([['Today',formatPrice(daily)],['Jobs today',String(count)],['All jobs',String(entries.length)]])}</section>
     ${pending?button('mine',icon('Clock',17)+pending+' awaiting customer confirmation '+icon('ChevronRight',16),'card line link'):''}
@@ -760,7 +789,7 @@ function offlineNote(){
 function dashboard(){
   const u=current(),home=ui.page==='home'
   const {daily,count}=ledger()
-  const jobs=db.jobs.filter(j=>canAccept(j,u)).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(b.postedAt||0)-(a.postedAt||0))
+  const jobs=db.jobs.filter(j=>canAccept(j,u)).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||(a.nearbyKm??Infinity)-(b.nearbyKm??Infinity)||(b.postedAt||0)-(a.postedAt||0))
   const active=db.jobs.filter(j=>j.assigned===u.id&&!archived(j)).length
   const toggle=button('online',`<span><strong>${u.online?'You’re online':'Go online'}</strong>
     <small>${u.online?'Available for new jobs':'Offline · Switch on to work'}</small></span>
@@ -784,7 +813,7 @@ export function view(){
   const banner=testBar()
   if(pro){
     const body=ui.page==='home'||ui.page==='requests'?dashboard():ui.page==='bookings'?bookingsPage(true):
-      ui.page==='earnings'?earnings():profile()
+      ui.page==='earnings'?earnings():ui.page==='performance'?performancePage():profile()
     return `<main class="worker ${ui.page==='bookings'?'bookings':''}" data-page="${ui.page}">${banner}${body}</main>${nav()}`
   }
   let body:string
@@ -870,24 +899,34 @@ export function sheetView(){
       </div>`
       break
     }
-    case 'location':{
-      title='Saved addresses'
+    case 'location':case 'manage-places':{
+      const manage=ui.modal==='manage-places'
+      title=manage?'Saved addresses':'Choose an address'
       const places=savedPlaces(u)
       body=`<div class="saved-places">${places.map((place,i)=>{
         const active=place.address===u.address&&place.city===u.city
         return `<div class="row place">
-          ${button('pick-address:'+i,icon('MapPin',18)+`<span><strong>${esc(place.address)}</strong><small>${esc(place.city)}</small></span>`+(active?icon('Check',17):''),'line','','aria-pressed="'+active+'"')}
-          ${button('forget-address:'+i,icon('Trash2',16),'round','Remove saved address '+(i+1))}
+          ${button('pick-address:'+i,icon('MapPin',18)+`<span><strong>${esc(place.nickname||place.address)}</strong><small>${esc(place.nickname?place.address+' · '+place.city:place.city)}</small></span>`+(active?icon('Check',17):''),'line','','aria-pressed="'+active+'"')}
+          ${manage?button('forget-address:'+i,icon('Trash2',16),'round','Remove saved address '+(i+1)):''}
         </div>`
-      }).join('')}</div>
-      <form id="set-location"><h3>Add an address</h3>${geoAction()}${cityInput()}
-      ${field('address','Address','House / flat, street, area','text','maxlength="200"')}
-      ${pinAction(true)}${submit('Save and use address','yellow')}</form><h3 class="quick-title">Choose a city</h3>`+locations.map((city,i)=>button('city:'+i,esc(city)+(city===u.city?icon('Check'):''),'row option')).join('')
+      }).join('')||empty('No saved addresses yet.')}</div>`
+      body+=manage?`<form id="set-location"><h3>Add an address</h3>
+        ${field('nickname','Nickname','Home, Work or another name','text','maxlength="32"')}
+        ${pinAction(true)}${geoAction()}${cityInput()}
+        ${field('address','Address','House / flat, street, area','text','maxlength="200"')}
+        ${submit('Save and use address','yellow')}</form>`:
+        button('modal:manage-places',icon('Plus',17)+(places.length?' Manage addresses':' Add an address'),'primary yellow line wide')
+      break
+    }
+    case 'notice-info':{
+      const n=u.notices.find(n=>n.id===ui.target)
+      title=esc(n?.title||'Notification')
+      body=`<p>${esc(n?.body||'')}</p><small>${esc(n?.time||'')}</small><p>This item is no longer available.</p>${button('modal:alerts','All notifications','link')}`
       break
     }
     case 'alerts':
       title='Notifications'
-      body=u.notices.map(n=>`<article class="notice"><div class="row"><strong>${esc(n.title)}</strong><small>${esc(n.time)}</small></div><p>${esc(n.body)}</p></article>`).join('')||empty('You’re all caught up.')
+      body=u.notices.map((n,i)=>`<button type="button" class="notice" data-act="notice:${i}"><div class="row"><strong>${esc(n.title)}</strong><small>${esc(n.time)}</small></div><span class="row"><span>${esc(n.body)}</span>${icon('ChevronRight',16)}</span></button>`).join('')||empty('You’re all caught up.')
       break
     case 'categories':title='Other categories';body=extras();break
     case 'edit':title='Edit profile';body=editProfile();break
@@ -899,7 +938,7 @@ export function sheetView(){
     }
     case 'book':
       title=(p.price?'Book ':'Make an offer to ')+esc(p.name)
-      body=`<form id="book">${p.trades&&p.trades.length>1?`<label>Service<select name="service">${p.trades.map(t=>`<option value="${esc(t)}" ${t===(ui.category||p.category)?'selected':''}>${esc(categoryName(t))}</option>`).join('')}</select></label>`:''}${scheduleFields(p)}${descriptionFields(false,true)}${addressField()}
+      body=`<form id="book">${p.trades&&p.trades.length>1?`<label>Service<select name="service">${p.trades.map(t=>`<option value="${esc(t)}" ${t===(ui.category||p.category)?'selected':''}>${esc(categoryName(t))}</option>`).join('')}</select></label>`:''}${scheduleFields(p)}${descriptionFields(false,true)}${bookingAddress()}
       ${cancelInfo}<small>${inCloud()||solo?'Chat and voice notes open after acceptance.':'Demo only. The provider must accept before you can call or send voice messages.'}</small>${submit(p.price?'Confirm booking':'Send offer','yellow')}</form>`
       break
     case 'chat':{

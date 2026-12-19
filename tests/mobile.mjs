@@ -1,3 +1,4 @@
+import {saveAddress} from './address.mjs'
 import {createRequire} from 'node:module'
 import assert from 'node:assert/strict'
 const {chromium}=createRequire(import.meta.url)('playwright')
@@ -23,8 +24,8 @@ async function test(width,height,full){
   await click('step:2');await click('role:customer');await click('demo')
   assert.equal(await loc('provider:p4').locator('.divya').count(),1)
   await click('offer:1');await contains('Deep cleaning')
-  await click('modal:location');await click('city:2');await contains('Sample providers')
-  await click('modal:location');await click('city:0');await click('modal:alerts');await click('close')
+  await saveAddress(page,'Flat 4 test')
+  await click('modal:location');await click('pick-address:0');await click('modal:alerts');await click('close')
   await click('category:driver');await click('provider:p3')
   await contains('Busy')
   assert.ok(await loc('modal:book').isEnabled())
@@ -35,7 +36,7 @@ async function test(width,height,full){
   await click('provider:p1');await click('favorite')
   await click('modal:chat');await fill('message','<b>test</b>');await page.getByLabel('Send message').click()
   await contains('<b>test</b>');await click('close');await click('modal:book')
-  await fill('date','2099-09-15');await fill('time','13:15');await fill('endDate','2099-09-15');await fill('endTime','14:45');await contains('₹525');await fill('address','Flat 4 test')
+  await fill('date','2099-09-15');await fill('time','13:15');await fill('endDate','2099-09-15');await fill('endTime','14:45');await contains('₹525');assert.equal(await page.inputValue('#book [name=address]'),'Flat 4 test')
   await send()
   const row=page.locator('article.job').filter({hasText:'Plumber service'})
   await row.waitFor()

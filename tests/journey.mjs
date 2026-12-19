@@ -120,7 +120,7 @@ export async function finishJob(c,p,title,photo=false){
     await c.locator('#review-work [name=photo]').setInputFiles(fileURLToPath(new URL('../android-preview/src/main/res/drawable-nodpi/launcher.png',import.meta.url)))
     await c.locator('#review-work .preview img').waitFor()
     await submit(c,'review-work')
-  }else await c.locator('#review-work').getByText('Skip').click()
+  }else await c.locator('#review-work').getByRole('button',{name:'Rate later'}).click()
   await job(c).getByText('Completed',{exact:true}).waitFor()
   await tap(c,'close-job')
   if(c===p){await tap(c,'swap');await tap(p,'tab:earnings')}

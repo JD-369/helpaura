@@ -1,6 +1,6 @@
 {
   "name": "helpaura",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "build": "node build.mjs",
     "check": "tsc --noEmit",
-    "test": "node build.mjs && node tests/connection.mjs && node tests/emergency.mjs && node tests/worker.mjs && node tests/signin.mjs && node tests/updates.mjs && node tests/mobile.mjs && node tests/bookings.mjs && node tests/features.mjs && node tests/paired.mjs && node tests/maps.mjs",
+    "test": "node build.mjs && node tests/connection.mjs && node tests/emergency.mjs && node tests/worker.mjs && node tests/signin.mjs && node tests/updates.mjs && node tests/mobile.mjs && node tests/bookings.mjs && node tests/features.mjs && node tests/paired.mjs && node tests/maps.mjs && node tests/feedback.mjs",
     "android": "node build.mjs --email-links && cap sync android && node permissions.mjs android && cap open android",
     "ios": "node build.mjs --email-links && cap sync ios && node permissions.mjs ios && cap open ios"
   },

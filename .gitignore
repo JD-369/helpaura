@@ -29,3 +29,7 @@ local.properties
 *.aab
 *.ipa
 *.log
+
+# Local Firebase configuration
+google-services*.json
+*firebase-adminsdk*.json

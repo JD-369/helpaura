@@ -1,3 +1,4 @@
+import {saveAddress} from './address.mjs'
 import {finishJob} from './journey.mjs'
 import {communication} from './communication.mjs'
 import {createRequire} from 'node:module'
@@ -44,10 +45,11 @@ try{
   await p.locator('.connected-bar').waitFor()
   await c.locator('.connected-bar').waitFor()
   console.log('PASS paired customer and provider in separate browser contexts')
+  await saveAddress(c,'Garden shed')
   await act(c,'provider:p1');await act(c,'modal:book')
   await fill('date','2099-09-15');await fill('time','09:30')
   await fill('endDate','2099-09-16');await fill('endTime','21:30')
-  await fill('address','Garden shed')
+  assert.equal(await c.inputValue('#book [name=address]'),'Garden shed')
   await c.locator('[name=photo]').setInputFiles(fileURLToPath(new URL('../android-preview/src/main/res/drawable-nodpi/launcher.png',import.meta.url)))
   await c.locator('.preview img').waitFor()
   await recording()

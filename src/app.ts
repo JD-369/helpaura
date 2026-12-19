@@ -242,9 +242,10 @@ function showStart(user?:Account){
   clearTimeout(hideToast)
   toast.textContent=''
   shownMilestones.clear()
+  queuedNotice=''
   document.querySelector('#activity-banner')?.remove()
   if(user)phoneAlerts?.enable()
-  else phoneAlerts?.clear()
+  else {phoneAlerts?.clear();phoneAlerts?.unbind?.()}
   db.session=user?.id||''
   migrate()
   const register=user?.role==='provider'&&!paired&&user.id!=='provider'&&!user.registered
@@ -272,7 +273,7 @@ function back(){
     if(rail)rail.scrollLeft=ui.horizontal
     return true
   }else if(ui.page==='home')return false
-  else if(['favorites','transactions','privacy','terms'].includes(ui.page))ui.page='profile'
+  else if(['favorites','transactions','privacy','terms','performance'].includes(ui.page))ui.page='profile'
   else ui.page='home'
   render()
   return true
@@ -289,8 +290,16 @@ function promptCustomer(){
     shownMilestones.add(key)
     ui.target=j.id
     modal(name)
-    break
+    return
   }
+  if(ui.page!=='home'||queuedNotice||shownMilestones.has('feedback')||document.querySelector('dialog[open]'))return
+  const pending=db.jobs.find(j=>j.owner===u.id&&j.completed&&j.workEndedAt&&!j.cancelled&&!j.review&&!u.ratingReminded?.includes(j.id))
+  if(!pending)return
+  shownMilestones.add('feedback')
+  ;(u.ratingReminded??=[]).push(pending.id)
+  save()
+  ui.target=pending.id
+  modal('rating')
 }
 const busyJobs=new Set<string>()
 async function workerStep(j:Job,step:WorkerStep,code=''){
@@ -365,6 +374,7 @@ async function submitMilestone(form:HTMLFormElement,value:(key:string)=>string){
   if(current()!==u)return
   render(true,'Work confirmed · Earnings credited')
   ui.target=j.id
+  shownMilestones.add('feedback')
   modal('rating')
 }
 
@@ -432,6 +442,15 @@ function handle(action:string,el:HTMLElement){
   const u=current()
   if(inCloud()&&['online','accept'].includes(cmd))return runWorkerAction(cmd,value,el)
   switch(cmd){
+    case 'notice':return followNotice(u.notices[Number(value)]?.id)
+    case 'banner':return followNotice(el.dataset.key||'')
+    case 'rate':{
+      const j=db.jobs.find(row=>row.id===value)
+      if(!j||j.owner!==u.id||!j.completed||!j.workEndedAt||j.review||j.cancelled)return
+      ui.target=j.id
+      modal('rating')
+      return
+    }
     case 'open-job':return refreshJob(el.closest<HTMLElement>('[data-job]')?.dataset.job)
     case 'close-job':return dismissJob()
     case 'restore':return resumeSession()
@@ -520,10 +539,14 @@ function handle(action:string,el:HTMLElement){
       if(ui.page===value)return
       ui.trade='plumber';ui.posted='';ui.past=false;ui.requests=false
       ui.page=value;break
-    case 'modal':if(!activeAuth)modal(value);return
+    case 'modal':
+      if(activeAuth)return
+      if(value==='book'&&!u.address)return modal('manage-places')
+      modal(value)
+      return
     case 'pick-address':case 'forget-address':{
       const places=savedPlaces(u),place=places[Number(value)]
-      if(!place||ui.modal!=='location')return
+      if(!place||!['location','manage-places'].includes(ui.modal))return
       if(cmd==='forget-address'){
         u.addresses=places.filter(p=>p!==place)
         if(place.address===u.address&&place.city===u.city){
@@ -532,16 +555,9 @@ function handle(action:string,el:HTMLElement){
           u.city=next?.city||u.city
         }
         render()
-        return modal('location')
+        return modal('manage-places')
       }
       choosePlace(u,place.city,place.address,place.pin)
-      ui.category='';ui.query=''
-      break
-    }
-    case 'city':{
-      const city=locations[Number(value)]
-      const place=savedPlaces(u).find(p=>p.city===city)
-      choosePlace(u,city,place?.address||'',place?.pin)
       ui.category='';ui.query=''
       break
     }
@@ -746,6 +762,7 @@ async function submitCode(form:HTMLFormElement,resend=false){
   }
 }
 function refreshWork(){
+  openInbox()
   refreshDelivery()
   updateSession()
   checkUrgent()
@@ -852,6 +869,7 @@ document.addEventListener('submit',async e=>{
   const value=(key:string)=>String(data.get(key)||'').trim()
   const error=(text:string)=>{const box=form.querySelector('.error');if(box)box.textContent=text}
   if(form.querySelector('.camera-view:not([hidden])'))return error('Capture the photo or cancel the camera first.')
+  if(form.id==='book'&&(!current()?.address||value('address')!==current().address))return error('Choose your address on Home and reopen the booking.')
   const registering=form.id==='register'
   if(registering&&!advanceRegistration(form))return
   for(const input of form.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('[required]')){
@@ -942,7 +960,11 @@ document.addEventListener('submit',async e=>{
     modal('chat');sheet.querySelector('input')?.focus()
   }
   if(form.id==='set-location'){
-    choosePlace(u,value('city'),value('address'),selectedPin(form))
+    const label=value('nickname')
+    if(!label)return error('Give this address a nickname.')
+    if(!selectedPin(form))return error('Set a map pin or use current location before saving.')
+    if(savedPlaces(u).some(p=>p.nickname?.toLowerCase()===label.toLowerCase()&&(p.city!==value('city')||p.address!==value('address'))))return error('Choose a different nickname for this address.')
+    choosePlace(u,value('city'),value('address'),selectedPin(form),label)
     ui.query='';ui.category=''
     return render(false,'Location updated')
   }
@@ -1137,8 +1159,50 @@ function updateClock(){
     el.textContent='Expires in '+Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')
   }
 }
+let queuedNotice='',queuedUntil=0
+function followNotice(key:string){
+  const u=current()
+  if(!u||!key||ui.page==='register')return
+  const [id,event]=key.split(':')
+  const pro=u.role==='provider'
+  const j=db.jobs.find(row=>row.id===id&&(pro?row.assigned===u.id||canAccept(row,u):row.owner===u.id))
+  if(!j||expired(j)){
+    const old=u.notices.find(n=>n.id===key)
+    if(old){ui.target=key;modal('notice-info')}
+    else modal('alerts')
+    return
+  }
+  closeMap()
+  hideUrgent()
+  closeJob()
+  readNotices()
+  ui.target=id
+  ui.posted=''
+  ui.past=archived(j)
+  ui.requests=!pro&&!j.providerId
+  ui.page=pro?(j.assigned?'bookings':'requests'):j.providerId?'bookings':j.urgent?'emergency':'post'
+  render()
+  if(pro&&!u.online)return flash('Go online to open this job')
+  if(pro&&j.urgent&&!j.assigned){
+    j.delivery='opened'
+    sendPair('alert',id,'opened')
+    cloudReceipt(id,'opened')
+  }
+  refreshJob(id)
+  if((event?.startsWith('message')||event==='call')&&canContact(j))modal('thread')
+}
 function openInbox(){
-  if(!document.hidden&&current()&&!ui.modal&&!document.querySelector('dialog[open]')&&phoneAlerts?.pending())modal('alerts')
+  if(document.hidden||!current()||ui.page==='register')return
+  if(phoneAlerts?.pending()){
+    queuedNotice=phoneAlerts.destination?.()||'inbox'
+    queuedUntil=Date.now()+12000
+  }
+  if(!queuedNotice||document.querySelector('form[data-pending],#call[open],#trip-map[open],.camera-view:not([hidden]),[data-busy]'))return
+  if(queuedNotice!=='inbox'&&sharedWork&&!db.jobs.some(j=>j.id===queuedNotice.split(':')[0])&&Date.now()<queuedUntil)return
+  const key=queuedNotice
+  queuedNotice=''
+  if(key==='inbox')modal('alerts')
+  else followNotice(key)
 }
 window.addEventListener('helpaura-inbox',openInbox)
 function checkExpiry(){
@@ -1154,7 +1218,10 @@ function checkExpiry(){
   promptCustomer()
 }
 window.setInterval(()=>{checkExpiry();if(challenge)refreshCodeTimer()},1000)
-document.addEventListener('visibilitychange',checkExpiry)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)shownMilestones.delete('feedback')
+  checkExpiry()
+})
 
 // The Capacitor bridge is injected by the installed native runtime.
 type Bridge={Plugins?:{App?:{

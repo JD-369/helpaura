@@ -252,7 +252,7 @@ public final class MainActivity extends Activity {
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         WebSettings settings = web.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " HelpAuraPilot/1.24 (+https://github.com/JD-369/helpaura)");
+        settings.setUserAgentString(settings.getUserAgentString() + " HelpAuraPilot/1.25 (+https://github.com/JD-369/helpaura)");
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccess(false);
         settings.setDomStorageEnabled(true);
@@ -328,7 +328,8 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 String url = req.getUrl().toString();
-                if (req.hasGesture() && ("https://www.openstreetmap.org/copyright".equals(url)
+                if (req.hasGesture() && (url.startsWith("https://www.google.com/maps/dir/?api=1&destination=")
+                    || "https://www.openstreetmap.org/copyright".equals(url)
                     || "https://www.openstreetmap.org/fixthemap".equals(url))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, req.getUrl())); }
                     catch (android.content.ActivityNotFoundException ignored) { }

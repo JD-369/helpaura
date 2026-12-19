@@ -1,15 +1,30 @@
 plugins { id 'com.android.application' version '8.13.0' }
+def configFile = file('google-services.json')
+def hasPush = configFile.isFile() && project.hasProperty('updateLocalPreview')
 android {
     namespace 'app.hepaura.preview'
     compileSdk 35
     defaultConfig {
         // A fresh CI signing key cannot replace a locally signed preview.
         applicationId = project.hasProperty('updateLocalPreview') ? 'app.helpaura.preview.v114' :
-            project.hasProperty('parallelInstall') ? 'app.helpaura.preview.v124' : 'app.hepaura.preview'
+            project.hasProperty('parallelInstall') ? 'app.helpaura.preview.v125' : 'app.hepaura.preview'
+        if (hasPush) {
+            def cfg = new groovy.json.JsonSlurper().parse(configFile)
+            def client = cfg.client.find { it.client_info.android_client_info.package_name == applicationId }
+            if (!client || cfg.project_info.project_id != 'helpaura-5eab2') throw new GradleException("Unexpected Firebase client")
+            resValue 'string', 'google_app_id', client.client_info.mobilesdk_app_id
+            resValue 'string', 'google_api_key', client.api_key[0].current_key
+            resValue 'string', 'gcm_defaultSenderId', cfg.project_info.project_number
+            resValue 'string', 'project_id', cfg.project_info.project_id
+        }
         minSdk 26
         targetSdk 35
-        versionCode 25
-        versionName '1.24'
+        versionCode 26
+        versionName '1.25'
     }
     sourceSets.main.assets.srcDirs = ['../www']
+}
+
+dependencies {
+    implementation 'com.google.firebase:firebase-messaging:24.1.2'
 }

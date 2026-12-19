@@ -44,3 +44,22 @@
   .travel-fill{transition:width 1.6s cubic-bezier(.2,.65,.3,1)}
   #trip-map[open]{animation:sheet-in .32s cubic-bezier(.2,.88,.28,1.08)}
 }
+
+#activity-banner{pointer-events:auto;text-align:left}
+#phone button.notice{width:100%;text-align:left;display:grid;gap:5px;padding:15px 7px;min-height:54px}
+#phone button.notice:active,.place:active{background:var(--well)}
+.notice strong{flex:1}
+.notice>span.row{color:var(--muted);font-size:14px}
+.score-pill{display:inline-flex;justify-content:center;align-items:center;gap:6px;border-radius:25px;background:#ffffff19;padding:6px 12px;font-size:14px}
+.performance{padding:21px;border-radius:22px}
+.performance h1{display:flex;align-items:center;gap:8px;margin-block:10px}
+.fixed-place{display:grid;gap:6px;background:var(--well);border:1px solid var(--line);padding:15px;border-radius:17px}
+#phone .maps-link{justify-content:center;text-decoration:none;flex-shrink:0}
+#phone select{appearance:none;padding-right:44px;min-height:49px;border-radius:14px;border:1px solid var(--line);background-color:var(--well);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%235782d9' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center}
+#phone select:focus-visible{outline:3px solid #2563eb35;border-color:var(--action)}
+#phone .saved-places{display:grid;gap:9px}
+#phone .saved-places .place{padding:6px 10px;border:1px solid var(--line);border-radius:17px}
+#phone .place:has([aria-pressed=true]){background:var(--well);border-color:var(--action)}
+#phone .place .line{min-width:0;flex:1;text-align:left;gap:11px}
+#phone .place span{min-width:0;overflow-wrap:anywhere}
+#phone .place small{display:block;line-height:1.4;margin-top:3px}

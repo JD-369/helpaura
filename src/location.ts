@@ -39,7 +39,7 @@ if(androidPreview)document.documentElement.classList.add('native-insets')
 
 type AddressResult={city?:string,state?:string,address?:string}
 const joinParts=(values:(string|undefined)[])=>[...new Set(values.filter(Boolean))].join(', ')
-async function lookupAddress(coords:GeolocationCoordinates){
+async function lookupAddress(coords:Pick<GeolocationCoordinates,'latitude'|'longitude'>){
   const query=new URLSearchParams({lat:coords.latitude.toFixed(5),lon:coords.longitude.toFixed(5)})
   const url=androidPreview?'/reverse?'+query:'https://photon.komoot.io/reverse?limit=1&radius=0.5&'+query
   const controller=new AbortController()
@@ -94,4 +94,19 @@ export async function locate(button:HTMLButtonElement){
       'Location permission denied. Type your address or allow location in settings.':
       'Couldn’t find an address. Check location and internet access, or type it manually.'
   }finally{button.disabled=false}
+}
+
+// A map selection may complete before its street address. Never overwrite typing.
+export async function fillPinnedAddress(form:HTMLFormElement,pin:Pin){
+  const address=pinField(form,'address'),city=pinField(form,'city')
+  const status=form.querySelector<HTMLElement>('.geo-status')
+  if(!address||!city||!status||address.value.trim())return
+  const initial=city.value
+  status.textContent='Looking up the pinned address…'
+  const result=await lookupAddress({latitude:pin.lat,longitude:pin.lon}).catch(()=>({} as AddressResult))
+  if(!form.isConnected||selectedPin(form)!==pin)return
+  if(address.value.trim()||city.value!==initial){status.textContent='Check the address and pin before saving.';return}
+  if(result.city)city.value=joinParts([result.city,result.state]).slice(0,100)
+  if(result.address)address.value=result.address.slice(0,200)
+  status.textContent=result.address?'Check the street and add your flat or house number.':'Pin set. Enter the street address below.'
 }

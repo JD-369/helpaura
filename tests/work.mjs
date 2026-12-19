@@ -1,3 +1,4 @@
+import {saveAddress} from './address.mjs'
 import {finishJob} from './journey.mjs'
 import {registerProvider} from './registration.mjs'
 import {chromium} from 'playwright'
@@ -166,6 +167,18 @@ for(const rating of [undefined,0,6,1.2])assert.throws(()=>customer('review',{...
 const approved=mine(customer('review',{...trip,rating:4,comment:'Done',photo}),direct.id)
 assert.equal(approved.budget,8400)
 assert.equal(approved.review.rating,4)
+const device={token:'t'.repeat(100),binding:user(4)}
+worker('sync',{trades:['plumber'],area:{lat:10.001,lon:76.005},device})
+assert.throws(()=>worker('sync',{device:{...device,token:'short'}}))
+assert.throws(()=>customer('sync',{area:{lat:99,lon:9}}))
+const score=customer('sync',{area:{lat:10,lon:76}}).workers.find(w=>w.id===direct.providerId)
+assert.equal(score.reviewCount,1)
+assert.equal(score.rating,4)
+assert.equal(score.nearbyKm,1)
+assert.equal(score.area,undefined)
+assert.ok(customer('sync',{area:{lat:13,lon:80}}).workers.find(w=>w.id===direct.providerId).nearbyKm>200)
+assert.throws(()=>sql('set role authenticated;select * from helpaura_private.push_devices'))
+console.log('PASS private aggregate ratings, coarse nearby sorting and isolated devices')
 assert.ok(approved.completed&&approved.completedAt)
 assert.equal(worker('media',{file:approved.review.photo}).media,photo)
 assert.throws(()=>second('media',{file:approved.review.photo}))
@@ -184,11 +197,11 @@ const origin=readFileSync('www/auth-origin.txt','utf8').trim()
 async function open(role,n){
   const page=await browser.newPage({viewport:{width:360,height:740}})
   page.setDefaultTimeout(18000)
-  await page.addInitScript(()=>{
+  await page.addInitScript(role=>{
     window.alerts=[]
-    window.HelpAuraAlerts={enable(){},allowed:()=>true,pending:()=>false,stopRing(){},clear(){},
+    window.HelpAuraAlerts={enable(){},subscription:()=>role.repeat(8)+'|'+(role==='customer'?'00000000-0000-4000-8000-000000000011':'00000000-0000-4000-8000-000000000012'),allowed:()=>true,pending:()=>false,stopRing(){},clear(){},
       show:(key,title,body,ring)=>window.alerts.push({key,title,body,ring})}
-  })
+  },role)
   page.on('pageerror',e=>errors.push(String(e)))
   // The provider previously used both roles on a phone shared with another customer.
   if(role==='provider')await page.addInitScript(({origin,own,other})=>{
@@ -259,6 +272,10 @@ try{
   assert.ok(!JSON.stringify(registered).includes('sample.pdf'))
   await click(p,'online')
   await c.getByText('Connected · Worker online').waitFor()
+  if(origin==='https://dznpdggejkekwlmmibtc.supabase.co'){
+    assert.equal(sql("select count(*) from helpaura_private.push_devices where token in (repeat('customer',8),repeat('provider',8))"),'2')
+    console.log('PASS Android push registration for both signed-in roles')
+  }
   await click(p,'modal:alerts')
   await click(c,'tab:post')
   await c.fill('[name=title]','Repair kitchen tap')
@@ -347,12 +364,23 @@ try{
     await click(side,'close')
   }
   console.log('PASS live inbox, per-role unread indicators, Android bridge and wallet notices')
+  await click(p,'tab:profile')
+  await click(p,'page:performance')
+  await p.getByText('Great repair').waitFor()
+  await p.locator('.performance').waitFor()
+  await c.locator('.provider').filter({hasText:'Maya'}).click()
+  const ratedProvider=customer().workers.find(w=>w.name==='Maya')
+  assert.match(await c.locator('.score-pill').innerText(),new RegExp(ratedProvider.rating.toFixed(1)))
+  assert.doesNotMatch(await c.locator('main').innerText(),/Great repair/)
+  await click(c,'back')
+  console.log('PASS worker performance and private written feedback with shared profile score')
   // Clear the published price and check a customer offer starts empty.
   await click(p,'tab:profile');await click(p,'modal:edit')
   await p.fill('#edit [name=rate]','')
   await p.selectOption('#edit [name=unit]','day')
   await submit(p,'edit')
   await click(c,'tab:home')
+  await saveAddress(c,'Sample private address')
   const card=c.locator('.provider').filter({hasText:'Maya'})
   await card.getByText('Rate on request').waitFor()
   await card.click()
@@ -369,7 +397,7 @@ try{
   await click(c,'modal:book')
   await c.selectOption('#book [name=service]','electrician')
   await c.fill('#book [name=budget]','550')
-  await c.fill('#book [name=address]','Sample private address')
+  assert.equal(await c.inputValue('#book [name=address]'),'Sample private address')
   await submit(c,'book')
   const scheduled=c.locator('.job').filter({hasText:'Electrician service'})
   await scheduled.waitFor()

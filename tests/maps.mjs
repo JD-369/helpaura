@@ -50,6 +50,8 @@ try{
     for(const a of ['step:2','role:'+role,'demo'])await tap(a)
     if(role==='customer'){
       await tap('modal:location')
+      await tap('modal:manage-places')
+      await p.fill('#set-location [name=nickname]','Home')
       await p.fill('#set-location [name=address]','Main Street')
       await tap('pick-pin')
       await p.fill('#trip-map input','Main Street')
@@ -91,6 +93,9 @@ try{
       assert.ok(await p.evaluate(()=>window.tracking))
       await tap('expand-route')
       await p.locator('#trip-map .worker-dot').waitFor()
+      const target=new URL(await p.locator('.maps-link').getAttribute('href'))
+      assert.equal(target.hostname,'www.google.com')
+      assert.equal(target.searchParams.get('destination'),'10,76')
       await p.locator('[data-map-close]').click()
       await tap('arrive:map-test')
       await p.locator('#verify-arrival').waitFor()
