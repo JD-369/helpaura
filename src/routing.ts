@@ -28,23 +28,38 @@ export function metresBetween(a:Pin,b:Pin){
   return 12742000*Math.asin(Math.min(1,Math.sqrt(h)))
 }
 export type Road={path:Pin[],metres:number[],seconds:number[]}
-type RoutingResponse={routes?:{geometry:{coordinates:number[][]},legs:{annotation:{distance:number[],duration:number[]}}[]}[]}
+type DriveStep={distanceMeters?:number,staticDuration?:string,polyline?:{geoJsonLinestring?:{coordinates:number[][]}}}
+type RoutingResponse={routes?:{legs?:{steps?:DriveStep[]}[]}[]}
 export function parseRoad(json:RoutingResponse):Road{
-  const route=json.routes?.[0]
-  if(!route)throw Error('No driving route found')
-  const path=route.geometry.coordinates.map(([lon,lat])=>({lat,lon}))
-  const {distance,duration}=route.legs[0].annotation
-  if(path.length<2||path.length>150000||!path.every(validPin)||distance.length!==path.length-1||
-    duration.length!==distance.length||![distance,duration].every(list=>list.every(n=>Number.isFinite(n)&&n>=0)))throw Error('Incomplete route')
-  const metres=[...distance,0],seconds=[...duration,0]
-  for(let i=path.length-2;i>=0;i--){
-    metres[i]+=metres[i+1]
-    seconds[i]+=seconds[i+1]
+  const steps=json.routes?.[0]?.legs?.[0]?.steps
+  if(!steps?.length)throw Error('No driving route found')
+  const path:Pin[]=[],metres:number[]=[],seconds:number[]=[]
+  let distance=0,duration=0
+  // Google supplies time and distance per manoeuvre. Interpolate within each
+  // step by actual segment length, then convert to remaining totals.
+  for(const step of steps){
+    const points=step.polyline?.geoJsonLinestring?.coordinates
+    const m=step.distanceMeters??0
+    const s=step.staticDuration&&/^\d+(?:\.\d+)?s$/.test(step.staticDuration)?Number(step.staticDuration.slice(0,-1)):NaN
+    if(!points?.length||points.length+path.length>150000||!Number.isFinite(s)||!Number.isFinite(m)||m<0)throw Error('Incomplete driving step')
+    const pins=points.map(([lon,lat])=>({lat,lon}))
+    if(!pins.every(validPin))throw Error('Invalid route coordinates')
+    const lengths=[0]
+    for(let i=1;i<pins.length;i++)lengths.push(lengths[i-1]+metresBetween(pins[i-1],pins[i]))
+    const length=lengths.at(-1)!
+    for(let i=0;i<pins.length;i++){
+      if(path.length&&metresBetween(path.at(-1)!,pins[i])<.01)continue
+      const fraction=length?lengths[i]/length:0
+      path.push(pins[i])
+      metres.push(distance+m*fraction)
+      seconds.push(duration+s*fraction)
+    }
+    distance+=m
+    duration+=s
   }
-  return {path,metres,seconds}
+  if(path.length<2||!validUpdate({metres:distance,seconds:Math.ceil(duration)})||distance<=0||duration<=0)throw Error('Incomplete route')
+  return {path,metres:metres.map(m=>distance-m),seconds:seconds.map(s=>duration-s)}
 }
-// Interpolate the remaining distance and travel time on the nearest road segment.
-// The OSRM duration for each segment accounts for different driving speeds.
 export function roadPosition(road:Road,point:Pin){
   const {path,metres,seconds}=road
   let best=Infinity,index=0,fraction=0

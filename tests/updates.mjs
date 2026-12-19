@@ -1,3 +1,4 @@
+import {mapFixture} from './google-maps.mjs'
 import {createRequire} from 'node:module'
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
@@ -24,9 +25,10 @@ try{
   page.on('pageerror',error=>errors.push(String(error)))
   await page.route('https://helpaura.test/**',r=>r.fulfill({contentType:'text/html',body:readFileSync(new URL('../www/index.html',import.meta.url))}))
   let requests=0
-  await page.route('https://photon.komoot.io/**',r=>{
+  await mapFixture(page)
+  await page.route('https://geocode.googleapis.com/v4/geocode/location/**',r=>{
     requests++
-    return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{features:[{properties:{city:'Kochi',state:'Kerala',street:'Test Road',housenumber:'8'}}]}})
+    return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{results:[{formattedAddress:'8, Test Road, Kochi, Kerala',addressComponents:[{longText:'Kochi',types:['locality']},{longText:'Kerala',types:['administrative_area_level_1']}]}]}})
   })
   const click=action=>page.locator('[data-act="'+action+'"]').first().click()
   const field=name=>page.locator('[name="'+name+'"]')
@@ -44,7 +46,6 @@ try{
   await field('nickname').fill('Work')
   await field('city').fill('Kochi')
   await field('address').fill('9, Second Street')
-  await page.route('https://tile.openstreetmap.org/**',r=>r.abort())
   await click('pick-pin')
   await page.locator('[data-gps]').click()
   await page.locator('[data-save-pin]').click()

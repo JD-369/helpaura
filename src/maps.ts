@@ -1,30 +1,14 @@
-import { fillPinnedAddress, androidPreview, selectedPin, setPin } from './location.ts'
+import { fillPinnedAddress, selectedPin, setPin } from './location.ts'
 import { roundedPin, validPin, type Pin, type Road } from './routing.ts'
 import { current, db, archived, save, type Job } from './model.ts'
 import { cloudAction, inCloud } from './cloud.ts'
 import { sendPair } from './pair.ts'
 import { esc, icon } from './views.ts'
+import { mapsKey, mapsOrigin, findPlaces } from './google.ts'
 
-type LatLng=[number,number]
-type MapLayer={addTo:(m:MapView)=>MapLayer,remove:()=>void,setLatLng:(p:LatLng)=>void,
-  setLatLngs:(p:LatLng[])=>void,on:(event:string,fn:()=>void)=>MapLayer}
-type MapView={
-  remove:()=>void,getCenter:()=>{lat:number,lng:number},getZoom:()=>number,
-  on:(event:string,fn:(e:{latlng:{lat:number,lng:number}})=>void)=>MapView,
-  setView:(point:LatLng,zoom:number,opts?:object)=>MapView,
-  fitBounds:(bounds:LatLng[],opts:object)=>void,invalidateSize:()=>void
-}
-type Leaflet={
-  map:(host:HTMLElement,opts:object)=>MapView,tileLayer:(url:string,opts:object)=>MapLayer,
-  polyline:(path:LatLng[],opts:object)=>MapLayer,divIcon:(opts:object)=>object,
-  marker:(p:LatLng,opts:object)=>MapLayer
-}
-const leaflet=(window as Window & {L?:Leaflet}).L!
-const coords=(p:Pin):LatLng=>[p.lat,p.lon]
 const mapDialog=document.querySelector<HTMLDialogElement>('#trip-map')!
-const mapCredit='<div class="map-credit">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">Fix the map</a></div>'
 const mapHeader=(title:string)=>`<div class="row"><h2 id="map-title">${title}</h2><button type="button" class="round" aria-label="Close map" data-map-close>${icon('X',20)}</button></div>`
-export const mapCanvas=()=>`<div class="map-frame"><div class="street-map" aria-label="Interactive map"></div><small class="tile-error" hidden>Street map unavailable</small>${mapCredit}</div>`
+export const mapCanvas=()=>`<div class="map-frame"><iframe class="street-map" title="Google Maps" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="origin"></iframe><small class="tile-error" hidden></small></div>`
 let disposeMap:(()=>void)|undefined
 let pinJob:string|undefined
 export function closeMap(){
@@ -43,15 +27,58 @@ function showMap(html:string){
   mapDialog.querySelector<HTMLButtonElement>('[data-map-close]')!.onclick=closeMap
   mapDialog.showModal()
 }
-function streetMap(frame:HTMLElement){
-  const map=leaflet.map(frame.querySelector('.street-map')!,{attributionControl:false,zoomControl:true,maxZoom:19,minZoom:3,worldCopyJump:true})
+type MapEvent={type:string,pin?:Pin,zoom?:number}
+type MapCommand={type:'move',pin:Pin}|{type:'trip',point?:Pin,path?:Pin[],fit:boolean}
+function streetMap(frame:HTMLElement,center:Pin,zoom:number,onEvent?:(event:MapEvent)=>void){
+  const iframe=frame.querySelector<HTMLIFrameElement>('.street-map')!
   const warning=frame.querySelector<HTMLElement>('.tile-error')!
-  leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-    maxZoom:19,referrerPolicy:androidPreview?'no-referrer':'strict-origin-when-cross-origin',updateWhenIdle:true,keepBuffer:1
-  }).on('tileerror',()=>warning.hidden=false).on('tileload',()=>warning.hidden=true).addTo(map)
-  return map
+  const origin=mapsOrigin(),key=mapsKey()
+  const channel=new MessageChannel()
+  let loaded=false,closed=false
+  const queue:MapCommand[]=[]
+  function post(data:MapCommand){
+    if(closed)return
+    if(loaded)channel.port1.postMessage(data)
+    else queue.push(data)
+  }
+  function dispose(){
+    closed=true
+    clearTimeout(timer)
+    channel.port1.close()
+    iframe.remove()
+  }
+  function fail(){
+    if(closed)return
+    dispose()
+    frame.querySelector('.center-pin')?.remove()
+    warning.hidden=false
+    warning.textContent=onEvent?'Google Maps unavailable. Use GPS or enter latitude, longitude in the search box.':
+      'Map unavailable. Use the Google Maps navigation link below the full map.'
+  }
+  const timer=setTimeout(fail,18000)
+  channel.port1.onmessage=({data})=>{
+    if(closed||!data)return
+    if(data.type==='failed')return fail()
+    if(data.type==='loaded'){
+      clearTimeout(timer)
+      loaded=true
+      for(const item of queue)post(item)
+      queue.length=0
+      return
+    }
+    onEvent?.(data)
+  }
+  if(!key||!origin||location.origin===origin)fail()
+  else{
+    iframe.onload=()=>{
+      iframe.onload=null
+      if(!closed)iframe.contentWindow?.postMessage({type:'init',center,zoom,key,pick:!!onEvent},origin,[channel.port2])
+    }
+    iframe.src=origin+'/map.html'
+  }
+  return {post,dispose}
 }
-const towns:Record<string,LatLng>={kochi:[9.972,76.284],bengaluru:[12.972,77.594],chennai:[13.083,80.271],mumbai:[19.076,72.878]}
+const towns:Record<string,Pin>={kochi:{lat:9.972,lon:76.284},bengaluru:{lat:12.972,lon:77.594},chennai:{lat:13.083,lon:80.271},mumbai:{lat:19.076,lon:72.878}}
 let searchTime=0
 export function pickDestination(form:HTMLFormElement|null,job:Job|undefined,refresh:()=>void){
   const u=current()
@@ -66,72 +93,86 @@ export function pickDestination(form:HTMLFormElement|null,job:Job|undefined,refr
     ${mapCanvas()}
     <div class="row"><small role="status" class="pin-status"></small><button type="button" class="line link" data-gps>${icon('MapPin',16)} Use GPS</button></div>
     <button type="button" class="primary yellow wide" data-save-pin disabled>Use this pin</button>
-    <small>Search uses Photon. Map tiles use OpenStreetMap. Avoid private details in searches.</small>`)
+    <small>Google Maps receives searches and map locations. Leave out private details.</small>`)
   pinJob=job?.id
   const frame=mapDialog.querySelector<HTMLElement>('.map-frame')!
   frame.insertAdjacentHTML('beforeend',`<div class="center-pin">${icon('MapPin',36)}</div>`)
-  const map=streetMap(frame)
   const input=mapDialog.querySelector<HTMLInputElement>('input')!
   const matches=mapDialog.querySelector<HTMLElement>('.place-matches')!
   const status=mapDialog.querySelector<HTMLElement>('.pin-status')!
   const confirm=mapDialog.querySelector<HTMLButtonElement>('[data-save-pin]')!
-  const request=new AbortController()
-  disposeMap=()=>{request.abort();map.remove()}
-  let chosen=!!pin
+  const controller=new AbortController()
+  let selection=0
+  let currentPin=pin
+  let precise=!!pin
+  let moving=false
   function checkPin(){
-    const precise=map.getZoom()>=15
-    const c=map.getCenter()
-    confirm.disabled=!chosen||!precise||!validPin({lat:c.lat,lon:c.lng})
-    status.textContent=!chosen?'Choose a location':!precise?'Zoom in to place the pin':c.lat.toFixed(5)+', '+c.lng.toFixed(5)
+    confirm.disabled=moving||!currentPin||!precise
+    status.textContent=moving?'Positioning…':!currentPin?'Choose a location':!precise?'Zoom in to place the pin':
+      currentPin.lat.toFixed(5)+', '+currentPin.lon.toFixed(5)
   }
-  function go(p:LatLng){
-    if(!frame.isConnected)return
-    chosen=true
-    map.setView(p,17,{animate:false})
+  function go(p:Pin){
+    if(!frame.isConnected||!validPin(p))return
+    selection++
+    currentPin=p
+    precise=true
+    moving=false
+    map.post({type:'move',pin:p})
     matches.replaceChildren()
     checkPin()
   }
-  map.setView(pin?coords(pin):center||[21,78],pin?17:center?12:5)
+  const map=streetMap(frame,pin||center||{lat:21,lon:78},pin?17:center?12:5,event=>{
+    if(event.type==='tap'&&validPin(event.pin))go(event.pin)
+    if(event.type==='drag'){selection++;moving=true;checkPin()}
+    if(event.type==='position'&&validPin(event.pin)&&(currentPin||moving)){
+      currentPin=event.pin
+      moving=false
+      precise=Number(event.zoom)>=15
+      checkPin()
+    }
+  })
+  disposeMap=()=>{controller.abort();map.dispose()}
   checkPin()
-  map.on('click',e=>go([e.latlng.lat,e.latlng.lng]))
-  map.on('dragstart',()=>{chosen=true})
-  map.on('moveend',checkPin)
   async function search(){
     const q=input.value.trim()
     if(q.length<3){status.textContent='Enter a street or landmark';return}
+    if(/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(q)){
+      const [lat,lon]=q.split(',').map(Number)
+      if(validPin({lat,lon}))go({lat,lon})
+      else status.textContent='Check the coordinates'
+      return
+    }
     if(Date.now()-searchTime<1200)return
     searchTime=Date.now()
     matches.replaceChildren()
+    const attempt=++selection
     status.textContent='Searching…'
     try{
-      const query=new URLSearchParams({q,limit:'4'})
-      const resp=await fetch('https://photon.komoot.io/api/?'+query,{signal:request.signal,credentials:'omit'})
-      if(!resp.ok)throw Error()
-      const result=await resp.json()
-      if(!frame.isConnected||input.value.trim()!==q)return
-      for(const place of result.features){
-        const [lon,lat]=place.geometry.coordinates,p=place.properties
-        if(!validPin({lat,lon}))continue
+      const places=await findPlaces(q,controller.signal,center)
+      if(attempt!==selection||!frame.isConnected||input.value.trim()!==q)return
+      matches.replaceChildren()
+      for(const place of places){
         const b=document.createElement('button')
         b.type='button'
-        b.textContent=[...new Set([p.name,p.street,p.city,p.state,p.country].filter(Boolean))].join(', ')
-        b.onclick=()=>go([lat,lon])
+        b.textContent=place.label
+        b.onclick=()=>go(place.pin)
         matches.append(b)
       }
       status.textContent=matches.childElementCount?'Select a result':'No matches. Try a nearby landmark.'
-    }catch{status.textContent='Search unavailable. Tap the map or use GPS.'}
+    }catch{if(attempt===selection)status.textContent='Search unavailable. Use GPS or enter coordinates.'}
   }
   input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();void search()}}
   mapDialog.querySelector<HTMLButtonElement>('[data-find]')!.onclick=search
   mapDialog.querySelector<HTMLButtonElement>('[data-gps]')!.onclick=()=>{
+    const attempt=++selection
     status.textContent='Finding your position…'
-    const failed=()=>status.textContent='GPS unavailable. Tap the map instead.'
+    const failed=()=>{if(attempt===selection)status.textContent='GPS unavailable. Tap the map or enter coordinates.'}
     if(!navigator.geolocation){failed();return}
-    navigator.geolocation.getCurrentPosition(p=>go([p.coords.latitude,p.coords.longitude]),failed,{enableHighAccuracy:true,timeout:15000})
+    navigator.geolocation.getCurrentPosition(p=>{if(attempt===selection)go(roundedPin(p.coords.latitude,p.coords.longitude))},failed,{enableHighAccuracy:true,timeout:15000})
   }
   confirm.onclick=async()=>{
-    const c=map.getCenter(),dest=roundedPin(c.lat,c.lng)
-    if(!validPin(dest)||!chosen||map.getZoom()<15)return
+    if(!currentPin||!precise||moving||!validPin(currentPin))return
+    const dest=roundedPin(currentPin.lat,currentPin.lon)
     if(form){
       if(form.isConnected){
         setPin(form,dest)
@@ -160,38 +201,22 @@ export function checkPinDialog(){
   if(!j||archived(j)||j.arrivedAt||j.departed&&j.pin)closeMap()
 }
 
-type RoadMap={frame:HTMLElement,map:MapView,marker?:MapLayer,track?:MapLayer,route?:Road,goal:Pin}
+type RoadMap={frame:HTMLElement,map:ReturnType<typeof streetMap>,point?:Pin,route?:Road,goal:Pin}
 let inlineRoad:RoadMap|undefined,fullRoad:RoadMap|undefined
-function routeMarker(map:MapView,p:Pin,work:boolean){
-  const mark=leaflet.divIcon({className:'route-marker '+(work?'work-site':'worker-dot'),
-    iconSize:[30,30],iconAnchor:[15,15],html:icon(work?'House':'Car',17)})
-  return leaflet.marker(coords(p),{icon:mark,title:work?'Work location':'You',keyboard:false}).addTo(map)
-}
-function newRoadMap(host:HTMLElement,goal:Pin){
+function newRoadMap(host:HTMLElement,goal:Pin):RoadMap{
   const frame=host.querySelector<HTMLElement>('.map-frame')!
-  const map=streetMap(frame).setView(coords(goal),16)
-  routeMarker(map,goal,true)
-  return {map,frame,goal}
+  return {map:streetMap(frame,goal,16),frame,goal}
 }
 function drawRoute(view:RoadMap,point:Pin,road?:Road,fit=false){
-  const {map}=view
-  if(!view.marker){
-    view.marker=routeMarker(map,point,false)
-    fit=true
-  }else view.marker.setLatLng(coords(point))
-  if(road!==view.route){
-    view.route=road
-    view.track?.remove()
-    if(road){
-      view.track=leaflet.polyline(road.path.map(coords),{color:'#2563eb',weight:5,opacity:.94,lineJoin:'round'}).addTo(map)
-      fit=true
-    }
-  }
-  if(fit)map.fitBounds([coords(point),coords(view.goal),...(road?.path.map(coords)||[])],{padding:[36,44],maxZoom:17,animate:false})
+  const changed=road!==view.route
+  if(!fit&&!changed&&view.point===point)return
+  view.map.post({type:'trip',point,path:changed?road?.path||[]:undefined,fit:fit||!view.point||changed})
+  view.point=point
+  view.route=road
 }
 export function paintRoad(host:HTMLElement|undefined,goal?:Pin,point?:Pin,road?:Road,summary=''){
   if(inlineRoad&&(!inlineRoad.frame.isConnected||!host||!goal||inlineRoad.goal.lat!==goal.lat||inlineRoad.goal.lon!==goal.lon)){
-    inlineRoad.map.remove()
+    inlineRoad.map.dispose()
     inlineRoad=undefined
   }
   if(!goal||!host){
@@ -211,11 +236,11 @@ export function expandRoute(address:string){
     <div class="row"><div><small>Work location</small><strong>${esc(address)}</strong></div>
     <button class="link" data-fit type="button">Fit route</button></div>
     <a class="primary yellow line maps-link" href="https://www.google.com/maps/dir/?api=1&amp;destination=${inlineRoad.goal.lat}%2C${inlineRoad.goal.lon}&amp;travelmode=driving&amp;dir_action=navigate">Open in Google Maps ${icon('ArrowRight',17)}</a>
-    <small>Live updates pause while HelpAura is in the background.</small>
-    <small>Driving route by OSRM · No live traffic</small>`)
+    <small>Live updates pause while HelpAura is in the background.</small>`)
   fullRoad=newRoadMap(mapDialog,inlineRoad.goal)
-  disposeMap=()=>{fullRoad?.map.remove();fullRoad=undefined}
+  if(inlineRoad.point)drawRoute(fullRoad,inlineRoad.point,inlineRoad.route,true)
+  disposeMap=()=>{fullRoad?.map.dispose();fullRoad=undefined}
   mapDialog.querySelector<HTMLButtonElement>('[data-fit]')!.onclick=()=>{
-    if(fullRoad){fullRoad.marker?.remove();fullRoad.marker=undefined}
+    if(fullRoad?.point)drawRoute(fullRoad,fullRoad.point,fullRoad.route,true)
   }
 }

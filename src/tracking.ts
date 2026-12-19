@@ -1,7 +1,8 @@
+import { drivingRoute } from './google.ts'
 import { db, current, archived, save, type Job } from './model.ts'
 import { cloudAction, inCloud, workNow } from './cloud.ts'
 import { sendPair } from './pair.ts'
-import { validPin, roundedPin, metresBetween, parseRoad, roadPosition, tripFraction, tripSummary, validUpdate, type Road, type Pin, type TravelUpdate } from './routing.ts'
+import { validPin, roundedPin, metresBetween, roadPosition, tripFraction, tripSummary, validUpdate, type Road, type Pin, type TravelUpdate } from './routing.ts'
 import { mapCanvas, paintRoad, checkPinDialog } from './maps.ts'
 import { button, icon, esc } from './views.ts'
 
@@ -68,12 +69,9 @@ async function directions(n:Navigation,point:Pin){
   const timeout=setTimeout(()=>controller.abort(),10000)
   lastRouteRequest=n.fetched=Date.now()
   try{
-    const path=[point,n.goal].map(p=>p.lon+','+p.lat).join(';')
-    const result=await fetch('https://routing.openstreetmap.de/routed-car/route/v1/driving/'+path+
-      '?overview=full&geometries=geojson&annotations=distance,duration',{signal:controller.signal,credentials:'omit'})
-    if(!result.ok)throw Error()
-    const road=parseRoad(await result.json())
+    const road=await drivingRoute(point,n.goal,controller.signal)
     if(metresBetween(point,road.path[0])>250||metresBetween(n.goal,road.path.at(-1)!)>250)throw Error()
+    if(roadPosition(road,point).offRoute>=90)throw Error()
     n.road=road
   }catch{
     // Keep a usable previous road. If none is available, show direct distance only.
@@ -89,8 +87,9 @@ function refreshRoute(n:Navigation){
   const direct=Math.round(metresBetween(point,n.goal))
   const projected=n.road&&roadPosition(n.road,point)
   const onRoad=projected&&projected.offRoute<90
-  if(!onRoad)n.road=undefined
-  if(!n.request&&direct>25&&now-lastRouteRequest>=1500&&now-n.fetched>(onRoad?90000:12000)){
+  // Reroute promptly after leaving a usable road. Space out retries on failures.
+  if(!onRoad&&n.road){n.road=undefined;n.fetched=0}
+  if(!n.request&&direct>25&&now-lastRouteRequest>=1500&&now-n.fetched>(onRoad?300000:30000)){
     void directions(n,point)
   }
   if(!onRoad&&n.request){paintTravel();return}
@@ -150,7 +149,7 @@ export function travelPanel(j:Job,pro:boolean){
       <div class="travel-worker">${icon('Car',20)}</div></div>
       <div class="trip-ends"><small>Start</small><small>Work location</small></div>`}
     <small class="trip-note" role="status"></small>
-    ${pro?`<div class="row"><small>Driving · OSRM</small>${button('gps:'+j.id,'Resume GPS','link')}</div>`:''}
+    ${pro?`<div class="row"><small>Driving · Google Maps</small>${button('gps:'+j.id,'Resume GPS','link')}</div>`:''}
   </section>`
 }
 function distanceLabel(metres:number){
@@ -176,7 +175,7 @@ export function paintTravel(){
     (t&&stale?'Last known distance · Waiting for GPS':n?.request&&!n.road?'Finding the driving route…':
     !t?pro?'Locating you…':'Waiting for the worker’s location…':
     t.seconds===undefined?'Direct distance · Driving route unavailable':
-    'Live GPS · Driving estimate without traffic')
+    'Live GPS · Google Maps estimate without traffic')
   const write=(selector:string,text:string)=>{
     const node=panel.querySelector(selector)!
     if(node.textContent!==text)node.textContent=text

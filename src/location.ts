@@ -1,3 +1,4 @@
+import { reversePin } from './google.ts'
 import { validPin, roundedPin, type Pin } from './routing.ts'
 import { current, savedPlaces } from './model.ts'
 const formPins=new WeakMap<HTMLFormElement,Pin|null>()
@@ -40,28 +41,17 @@ if(androidPreview)document.documentElement.classList.add('native-insets')
 type AddressResult={city?:string,state?:string,address?:string}
 const joinParts=(values:(string|undefined)[])=>[...new Set(values.filter(Boolean))].join(', ')
 async function lookupAddress(coords:Pick<GeolocationCoordinates,'latitude'|'longitude'>){
-  const query=new URLSearchParams({lat:coords.latitude.toFixed(5),lon:coords.longitude.toFixed(5)})
-  const url=androidPreview?'/reverse?'+query:'https://photon.komoot.io/reverse?limit=1&radius=0.5&'+query
   const controller=new AbortController()
   const timer=setTimeout(()=>controller.abort(),10000)
-  try{
-    const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'})
-    if(!response.ok)throw Error()
-    const json=await response.json()
-    if(androidPreview)return json as AddressResult
-    const p=json.features?.[0]?.properties
-    if(!p)return {}
-    const city=p.city||p.locality||p.county
-    const address=joinParts([p.housenumber,p.street||p.name,p.district,city,p.state,p.postcode])
-    return {city,state:p.state,address}
-  }finally{clearTimeout(timer)}
+  try{return await reversePin(roundedPin(coords.latitude,coords.longitude),controller.signal)}
+  finally{clearTimeout(timer)}
 }
 export async function locate(button:HTMLButtonElement){
   const form=button.form!
   const status=form.querySelector<HTMLElement>('.geo-status')!
   const address=form.querySelector<HTMLInputElement>('[name=address]')!
   const city=form.querySelector<HTMLInputElement>('[name=city]')
-  const before=address.value,previous=city?.value
+  const before=address.value,previous=city?.value,previousPin=formPins.get(form)
   if(!navigator.geolocation){
     status.textContent='Location unavailable here. Enter your address manually.'
     return
@@ -76,7 +66,7 @@ export async function locate(button:HTMLButtonElement){
     const pin=roundedPin(position.coords.latitude,position.coords.longitude)
     const result=await lookupAddress(position.coords).catch(()=>({} as AddressResult))
     if(!form.isConnected)return
-    if(address.value!==before||city?.value!==previous){
+    if(address.value!==before||city?.value!==previous||formPins.get(form)!==previousPin){
       status.textContent='Kept your manual changes. Tap again to use your location.'
       return
     }

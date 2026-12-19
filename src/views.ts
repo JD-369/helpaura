@@ -2,7 +2,6 @@ import { travelPanel } from './tracking.ts'
 import { nextStep, needsReview, elapsedWork } from './journey.ts'
 import { workNow, workerPresent, inCloud, cloudSettings } from './cloud.ts'
 import { emailLinks, otpEnabled, challenge, type Method } from './otp.ts'
-import { androidPreview } from './location.ts'
 import { maxPhotos, voicePlayer } from './media.ts'
 import { canQuote, activePlace, savedPlaces } from './model.ts'
 import { categories, providers, locations, transactions, getInitials, formatPrice, type Provider } from './data.ts'
@@ -133,7 +132,7 @@ function login(){
         ${submit('Send sign-in link','yellow')}
       </form>
       <div class="demo-options">${testOptions()}</div>
-      <p class="note">HelpAura 1.25</p></main>`
+      <p class="note">HelpAura 1.26</p></main>`
   }
   if(challenge){
     const phone=challenge.method==='phone'
@@ -266,7 +265,7 @@ ${inCloud()&&!sharedWork?'<small>Supabase test · Text only. Use a fictional add
 function geoAction(){
   return `<div class="geo">${button('locate',icon('MapPin',16)+' Use current location','line link')}
     <small class="geo-status" role="status"></small>
-    <small>${androidPreview?'Uses Android location and address lookup.':'Shares coordinates with Photon for address lookup. © OpenStreetMap contributors.'}</small></div>`
+    <small>Google Maps uses your coordinates to look up an approximate address.</small></div>`
 }
 const cityInput=(blank=false)=>`<label>City and state<input required name="city" list="city-options" maxlength="100" placeholder="Enter your city and state" value="${blank?'':esc(current().city)}"></label>
   <datalist id="city-options">${locations.map(city=>`<option value="${esc(city)}"></option>`).join('')}</datalist>`
@@ -464,7 +463,7 @@ function receipt(j:Job){
     `<div class="receipt" role="status" data-delivery="${esc(j.id)}">${deliveryText(j)}</div>`:''
 }
 function testBar(){
-  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.25</small></div>'
+  if(sharedWork)return '<div class="connected-bar row"><span role="status" data-cloud-state>Connecting…</span><small>HelpAura 1.26</small></div>'
   if(inCloud())return `<div class="connected-bar row"><span data-cloud-state>Supabase test</span>${button('logout','Disconnect','disconnect')}</div>`
   if(!paired)return ''
   const worker=current().role==='provider'
@@ -565,7 +564,7 @@ function profile(){
   if(ui.page==='privacy'&&paired)content='<p>Jobs, attachments and messages are shared with the paired device. Logging out ends this temporary demo on both devices.</p>'
   if(ui.page==='privacy'&&sharedWork)content='<p>Use test data only. Pilot workers can see open requests and attachments. Addresses and chat are shared with the accepted worker. Customers can see provider names, cities, descriptions, services, rates and working hours. Shared profile photos are visible to customers. Identity and training documents stay on this device. Removing this login clears both local profiles and documents on this device. Shared records and other devices are unaffected.</p>'
   else if(ui.page==='privacy'&&inCloud())content='<p>Test jobs and text messages are saved in Supabase. Only use sample details. Profile edits stay on this device during the session. Test access expires after seven days. The database owner controls removal of test records.</p>'
-  if(ui.page==='privacy')content+='<p>Location is optional. Address lookup uses Android’s geocoder in the preview APK and shares coordinates with Photon in other builds. Place searches go to Photon. Saved pins are rounded to an approximate area to sort nearby results. Google Maps receives the destination when you open directions. OpenStreetMap provides map tiles. During a journey, OSRM receives the worker and work site coordinates for driving directions. The customer receives distance and estimated time. Map data © OpenStreetMap contributors.</p>'
+  if(ui.page==='privacy')content+='<p>Location is optional. Google Maps receives place searches, map areas and coordinates for address lookup. Saved pins are rounded to an approximate area to sort nearby results. Google receives both endpoints for driving directions. Customers see distance and estimated time during travel, never the worker’s exact position.</p>'
   if(ui.page==='terms')content='<p>This is a demonstration. Provider listings, reviews and payment history are examples. No real appointments, payments or emergency calls are made.</p><p>Only use test data. Do not rely on this app for urgent assistance.</p>'
   return header(title,'back')+`<div class="stack inset">${content}</div>`
 }
@@ -980,7 +979,7 @@ export function sheetView(){
       title='Start your journey?'
       body=`<form id="start-journey"><h3>${esc(getJob()!.title)}</h3>
         <p>Are you sure you’re ready to leave? You cannot cancel once you start the journey. The customer will see you’re on the way.</p>
-        <small>When the customer pins the site, GPS uses OpenStreetMap and OSRM for directions. The customer sees only distance and ETA. Keep HelpAura open while travelling. Tracking stops at arrival or cancellation.</small>
+        <small>When the customer pins the site, Google Maps uses your GPS position and the work pin for directions. The customer sees only distance and ETA. Keep HelpAura open while travelling. Tracking stops at arrival or cancellation.</small>
         ${submit('Yes, start journey','yellow')}${button('close','Go back','link center')}</form>`
       break
     case 'worker-cancel':

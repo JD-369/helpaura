@@ -13,7 +13,11 @@ const emailLinks=process.argv.includes('--email-links')
 const defaults=read('src/cloud.ts').match(/const testProject=\{origin:'([^']+)',key:'(sb_publishable_[A-Za-z0-9_-]+)'\}/)
 const authURL=origin||(emailLinks?defaults[1]:'')
 const authKey=key||(emailLinks?defaults[2]:'')
-const modules = ['data','icons','pricing','contact','routing','location','model','journey','otp','pair','cloud','views','motion','bookings','media','notices','calls','urgent','maps','tracking','app']
+const mapsKey=(process.env.HELPAURA_MAPS_KEY||'').trim()
+if(mapsKey&&!/^[A-Za-z0-9_-]{25,120}$/.test(mapsKey))throw Error('Invalid Maps client key')
+const mapsOrigin=process.env.HELPAURA_MAPS_ORIGIN||'https://maps.appassets.androidplatform.net'
+if(!/^https:\/\/[a-z0-9.-]+$/.test(mapsOrigin))throw Error('Expected an HTTPS map frame origin')
+const modules = ['data','icons','pricing','contact','routing','google','location','model','journey','otp','pair','cloud','views','motion','bookings','media','notices','calls','urgent','maps','tracking','app']
 const bundle = modules.map(name => {
   const source = stripTypeScriptTypes(read('src/'+name+'.ts'))
   // All internal imports are single-line named imports, without aliases.
@@ -21,21 +25,21 @@ const bundle = modules.map(name => {
 }).join('\n')
 const script = '"use strict";\n' + bundle
 new Function(script) // fail the build on invalid JavaScript
-const styles = [read('assets/leaflet-1.9.4.css'),read('src/app.css'),read('src/glass.css'),read('src/maps.css')].join('\n').replace(/url\(([-a-z]+\.jpg)\)/g, (_,name) =>
+const styles = [read('src/app.css'),read('src/glass.css'),read('src/maps.css')].join('\n').replace(/url\(([-a-z]+\.jpg)\)/g, (_,name) =>
   'url(data:image/jpeg;base64,'+readFileSync('assets/'+name).toString('base64')+')')
 const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="otp-origin" content="${authURL}"><meta name="otp-key" content="${authKey}">
+<meta name="maps-key" content="${mapsKey}"><meta name="maps-origin" content="${mapsOrigin}">
 <meta name="email-links" content="${emailLinks?'team':''}">
 <meta name="theme-color" content="#101a30"><title>HelpAura</title>
 <style>${styles}</style></head><body>
 <div id="phone"><div id="app"></div><dialog id="job-popup" class="job" aria-labelledby="job-title"></dialog><dialog id="sheet" aria-labelledby="sheet-title"></dialog><dialog id="trip-map" aria-labelledby="map-title"></dialog><dialog id="call" aria-label="Voice call"></dialog><div id="toast" role="status"></div></div>
 <!-- ${read('assets/Lucide-LICENSE.txt')} -->
-<!-- ${read('assets/leaflet-1.9.4.LICENSE')} -->
-<script>${read('assets/leaflet-1.9.4.js')}</script>
 <script type="module">${script}</script></body></html>`
 mkdirSync('www',{recursive:true})
 writeFileSync('www/index.html',html)
+writeFileSync('www/map.html',read('src/map.html'))
 writeFileSync('www/auth-origin.txt',authURL+'\n')
 console.log('Built HelpAura in www/index.html')

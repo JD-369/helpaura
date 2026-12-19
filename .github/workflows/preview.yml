@@ -39,10 +39,11 @@ jobs:
       - name: Prepare preview
         run: |
           mkdir preview
-          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.25.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.25.apk
-          unzip -p preview/HelpAura-1.25.apk assets/index.html | cmp - www/index.html
-          cp www/index.html preview/HelpAura-1.25.html
+          cp android-preview/build/outputs/apk/debug/*.apk preview/HelpAura-1.26.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose preview/HelpAura-1.26.apk
+          unzip -p preview/HelpAura-1.26.apk assets/index.html | cmp - www/index.html
+          unzip -p preview/HelpAura-1.26.apk assets/map.html | cmp - www/map.html
+          cp www/index.html preview/HelpAura-1.26.html
       - uses: actions/upload-artifact@v4
         with:
           name: HelpAura-preview
@@ -50,7 +51,7 @@ jobs:
           retention-days: 30
       - uses: actions/upload-artifact@v7
         with:
-          path: preview/HelpAura-1.25.apk
+          path: preview/HelpAura-1.26.apk
           archive: false
           retention-days: 30
   test:

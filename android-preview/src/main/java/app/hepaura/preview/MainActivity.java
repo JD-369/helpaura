@@ -8,10 +8,6 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.webkit.PermissionRequest;
 import android.webkit.GeolocationPermissions;
-import android.location.Geocoder;
-import android.location.Address;
-import java.util.List;
-import java.util.Locale;
 import org.json.JSONObject;
 import android.webkit.ValueCallback;
 import android.view.WindowInsets;
@@ -53,7 +49,8 @@ public final class MainActivity extends Activity {
     }
 
     private final class PairBridge {
-        @android.webkit.JavascriptInterface public void command(String op, String id, String value) {
+        @android.webkit.JavascriptInterface public void command(String token, String op, String id, String value) {
+            if (!bridgeToken.equals(token)) return;
             if (id == null || !id.matches("[a-f0-9]{32}") || value == null || value.length() > 24000) return;
             runOnUiThread(() -> {
                 if (isDestroyed() || !PAGE.equals(web.getUrl())) return;
@@ -83,13 +80,16 @@ public final class MainActivity extends Activity {
     private final class GoogleSignIn {
         // The page reads after its module loads and again on resume. An early
         // notification can be lost, but the one-use response stays until handled.
-        @android.webkit.JavascriptInterface public String pending() {
+        @android.webkit.JavascriptInterface public String pending(String token) {
+            if (!bridgeToken.equals(token)) return "";
             return pendingAuth();
         }
-        @android.webkit.JavascriptInterface public void handled(String url) {
+        @android.webkit.JavascriptInterface public void handled(String token, String url) {
+            if (!bridgeToken.equals(token)) return;
             clearAuth(url);
         }
-        @android.webkit.JavascriptInterface public void open(String challenge) {
+        @android.webkit.JavascriptInterface public void open(String token, String challenge) {
+            if (!bridgeToken.equals(token)) return;
             if (challenge == null || !challenge.matches("[a-zA-Z0-9_-]{43}")) return;
             runOnUiThread(() -> {
                 if (isDestroyed() || authOrigin.isEmpty() || !PAGE.equals(web.getUrl())) return;
@@ -155,27 +155,40 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // The WebView calls this local endpoint on its interceptor thread, never the UI thread.
-    private WebResourceResponse reverseAddress(Uri uri) {
-        JSONObject result = new JSONObject();
-        if (hasLocation() && Geocoder.isPresent()) {
-            try {
-                double lat = Double.parseDouble(uri.getQueryParameter("lat"));
-                double lon = Double.parseDouble(uri.getQueryParameter("lon"));
-                List<Address> matches = new Geocoder(this, Locale.getDefault()).getFromLocation(lat, lon, 1);
-                if (matches != null && !matches.isEmpty()) {
-                    Address address = matches.get(0);
-                    String city = address.getLocality();
-                    if (city == null) city = address.getSubAdminArea();
-                    result.put("city", city);
-                    result.put("state", address.getAdminArea());
-                    result.put("address", address.getAddressLine(0));
-                }
-            } catch (Exception ignored) { /* The form still supports manual entry. */ }
+    private static final String MAP = "https://maps.appassets.androidplatform.net/map.html";
+    // Android exposes Java interfaces to every frame. Only the top-level app
+    // receives this per-WebView capability. The map runs on a separate origin.
+    private final String bridgeToken = java.util.UUID.randomUUID().toString();
+
+    private WebResourceResponse appPage() throws IOException {
+        String shim = "<script>(()=>{const t='" + bridgeToken + "';"
+            + "for(const name of ['HelpAuraGoogle','HelpAuraWifi','HelpAuraPulse','HelpAuraAlerts']){"
+            + "const native=window[name+'Native'];if(!native)continue;"
+            + "window[name]=new Proxy({},{get:(_,method)=>(...args)=>native[method](t,...args)})"
+            + "}})()</script>";
+        try (java.io.InputStream in = getAssets().open("index.html");
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] bytes = new byte[16384];
+            int size;
+            while ((size = in.read(bytes)) != -1) out.write(bytes, 0, size);
+            String html = out.toString("UTF-8").replace("<head>", "<head>" + shim);
+            return new WebResourceResponse("text/html", "utf-8", new ByteArrayInputStream(
+                html.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         }
-        return new WebResourceResponse("application/json", "utf-8", new ByteArrayInputStream(
-            result.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
+
+    private boolean mapResource(Uri uri, String method) {
+        if (!"https".equals(uri.getScheme()) || uri.getPath() == null) return false;
+        String host = uri.getAuthority(), path = uri.getPath();
+        if ("GET".equals(method) && ("maps.gstatic.com".equals(host) || "fonts.gstatic.com".equals(host)
+                || "fonts.googleapis.com".equals(host))) return true;
+        if (!"GET".equals(method) && !"POST".equals(method) && !"OPTIONS".equals(method)) return false;
+        return "maps.googleapis.com".equals(host)
+            || ("places.googleapis.com".equals(host) && "/v1/places:searchText".equals(path))
+            || ("geocode.googleapis.com".equals(host) && path.startsWith("/v4/geocode/location/"))
+            || ("routes.googleapis.com".equals(host) && "/directions/v2:computeRoutes".equals(path));
+    }
+
     private static final String ORIGIN = "https://appassets.androidplatform.net";
 
     private boolean trusted(PermissionRequest request) {
@@ -229,10 +242,11 @@ public final class MainActivity extends Activity {
             });
         }
         web = new WebView(this);
-        bookingAlerts = new BookingAlerts(this, web, PAGE);
-        web.addJavascriptInterface(bookingAlerts, "HelpAuraAlerts");
+        bookingAlerts = new BookingAlerts(this, web, PAGE, bridgeToken);
+        web.addJavascriptInterface(bookingAlerts, "HelpAuraAlertsNative");
         web.addJavascriptInterface(new Object() {
-            @android.webkit.JavascriptInterface public void alertWorker() {
+            @android.webkit.JavascriptInterface public void alertWorker(String token) {
+                if (!bridgeToken.equals(token)) return;
                 runOnUiThread(() -> {
                     if (!hasWindowFocus() || !PAGE.equals(web.getUrl())) return;
                     android.os.Vibrator vibrator = getSystemService(android.os.Vibrator.class);
@@ -242,17 +256,18 @@ public final class MainActivity extends Activity {
                     }
                 });
             }
-            @android.webkit.JavascriptInterface public void stopAlert() {
+            @android.webkit.JavascriptInterface public void stopAlert(String token) {
+                if (!bridgeToken.equals(token)) return;
                 runOnUiThread(() -> {
                     android.os.Vibrator vibrator = getSystemService(android.os.Vibrator.class);
                     if (vibrator != null) vibrator.cancel();
                 });
             }
-        }, "HelpAuraPulse");
+        }, "HelpAuraPulseNative");
         frame.addView(web, new FrameLayout.LayoutParams(-1, -1));
         setContentView(frame);
         WebSettings settings = web.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " HelpAuraPilot/1.25 (+https://github.com/JD-369/helpaura)");
+        settings.setUserAgentString(settings.getUserAgentString() + " HelpAuraPilot/1.26 (+https://github.com/JD-369/helpaura)");
         settings.setAllowContentAccess(false);
         settings.setAllowFileAccess(false);
         settings.setDomStorageEnabled(true);
@@ -328,9 +343,9 @@ public final class MainActivity extends Activity {
             }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 String url = req.getUrl().toString();
-                if (req.hasGesture() && (url.startsWith("https://www.google.com/maps/dir/?api=1&destination=")
-                    || "https://www.openstreetmap.org/copyright".equals(url)
-                    || "https://www.openstreetmap.org/fixthemap".equals(url))) {
+                if (MAP.equals(url) && !req.isForMainFrame()) return false;
+                if (req.hasGesture() && (url.startsWith("https://www.google.com/maps/")
+                        || url.startsWith("https://maps.google.com/") || url.startsWith("https://www.google.com/intl/"))) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, req.getUrl())); }
                     catch (android.content.ActivityNotFoundException ignored) { }
                 }
@@ -339,29 +354,27 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 if (!req.isForMainFrame() && isAuthEndpoint(req.getUrl())) return null;
                 Uri uri = req.getUrl();
-                if (!req.isForMainFrame() && "https".equals(uri.getScheme()) && "GET".equals(req.getMethod())
-                        && uri.getPath() != null && (
-                    ("tile.openstreetmap.org".equals(uri.getAuthority()) && uri.getPath().matches("/[0-9]+/[0-9]+/[0-9]+[.]png"))
-                    || ("routing.openstreetmap.de".equals(uri.getAuthority()) && uri.getPath().startsWith("/routed-car/route/v1/driving/"))
-                    || ("photon.komoot.io".equals(uri.getAuthority()) && "/api/".equals(uri.getPath())))) return null;
+                if (!req.isForMainFrame() && MAP.equals(uri.toString())) {
+                    try { return new WebResourceResponse("text/html", "utf-8", getAssets().open("map.html")); }
+                    catch (IOException ignored) { }
+                }
+                if (!req.isForMainFrame() && mapResource(uri, req.getMethod())) return null;
                 if (!req.isForMainFrame() && "https".equals(uri.getScheme()) && uri.getAuthority() != null
                     && uri.getAuthority().matches("[a-z0-9]{3,64}[.]supabase[.]co")
                     && ("/rest/v1/rpc/helpaura_test".equals(uri.getPath())
                         || ("/rest/v1/rpc/helpaura_work".equals(uri.getPath())
                             && authOrigin.equals("https://" + uri.getAuthority())))
                     && ("POST".equals(req.getMethod()) || "OPTIONS".equals(req.getMethod()))) return null;
-                if ((ORIGIN + "/reverse").equals(req.getUrl().buildUpon().clearQuery().build().toString()))
-                    return reverseAddress(req.getUrl());
-                if (PAGE.equals(req.getUrl().toString())) {
+                if (req.isForMainFrame() && PAGE.equals(uri.toString())) {
                     try {
-                        return new WebResourceResponse("text/html", "utf-8", getAssets().open("index.html"));
+                        return appPage();
                     } catch (IOException ignored) { }
                 }
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
             }
         });
-        web.addJavascriptInterface(new PairBridge(), "HelpAuraWifi");
-        if (!authOrigin.isEmpty()) web.addJavascriptInterface(new GoogleSignIn(), "HelpAuraGoogle");
+        web.addJavascriptInterface(new PairBridge(), "HelpAuraWifiNative");
+        if (!authOrigin.isEmpty()) web.addJavascriptInterface(new GoogleSignIn(), "HelpAuraGoogleNative");
         web.loadUrl(PAGE);
     }
 

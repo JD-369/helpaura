@@ -1,12 +1,15 @@
+import {mapFixture,testRoad} from './google-maps.mjs'
 import { chromium } from 'playwright'
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { validPin, parseRoad, roadPosition, tripSummary, tripFraction } from '../src/routing.ts'
 
 assert.equal(validPin({lat:90,lon:181}),false)
-const line={coordinates:[[76,9.98],[76,9.99],[76,10]]}
-const route={geometry:line,legs:[{annotation:{distance:[1000,1000],duration:[120,240]}}]}
-const road=parseRoad({routes:[route]})
+const road=parseRoad(testRoad(120,240))
+assert.equal(road.path.length,3)
+const broken=testRoad()
+broken.routes[0].legs[0].steps[0].staticDuration='bad'
+assert.throws(()=>parseRoad(broken))
 const halfway=roadPosition(road,{lat:9.99,lon:76})
 assert.equal(halfway.metres,1000)
 assert.equal(halfway.seconds,240)
@@ -27,14 +30,19 @@ try{
     await p.route('**/*',r=>{
       const url=r.request().url()
       if(url==='https://demo.invalid/')return r.fulfill({contentType:'text/html',body:readFileSync('www/index.html','utf8')})
-      if(url.startsWith('https://routing.openstreetmap.de/')){
+      if(url.startsWith('https://routes.googleapis.com/')){
         routes++
         return r.abort()
       }
-      if(url.startsWith('https://photon.komoot.io/api/'))return r.fulfill({headers:{'access-control-allow-origin':'*'},
-        json:{features:[{geometry:{coordinates:[76,10]},properties:{name:'Main Street',city:'Kochi'}}]}})
+      if(url.startsWith('https://places.googleapis.com/v1/places:searchText')){
+        assert.equal(r.request().postDataJSON().textQuery,'Main Street')
+        return r.fulfill({headers:{'access-control-allow-origin':'*'},json:{places:[{
+          location:{latitude:10,longitude:76},displayName:{text:'Main Street'},formattedAddress:'Kochi'
+        }]}})
+      }
       return r.abort()
     })
+    await mapFixture(p)
     await p.addInitScript(()=>{
       Object.defineProperty(navigator,'geolocation',{value:{
         watchPosition(ok,fail){
@@ -54,6 +62,8 @@ try{
       await p.fill('#set-location [name=nickname]','Home')
       await p.fill('#set-location [name=address]','Main Street')
       await tap('pick-pin')
+      await p.frameLocator('#trip-map .street-map').locator('#map').click()
+      await p.locator('[data-save-pin]:enabled').waitFor()
       await p.fill('#trip-map input','Main Street')
       await p.locator('[data-find]').click()
       await p.locator('.place-matches button').click()
@@ -65,6 +75,16 @@ try{
       await p.getByText('Pin set · Adjust on map').waitFor()
       await p.fill('#post [name=address]','Different address')
       await p.getByText('Set map pin',{exact:true}).waitFor()
+      await p.evaluate(()=>document.querySelector('meta[name=maps-key]').content='')
+      await tap('pick-pin')
+      await p.locator('.tile-error').filter({hasText:'Google Maps unavailable'}).waitFor()
+      await p.fill('#trip-map input','91,76')
+      await p.locator('[data-find]').click()
+      assert.equal(await p.locator('[data-save-pin]').isDisabled(),true)
+      await p.fill('#trip-map input','10.01,76')
+      await p.locator('[data-find]').click()
+      await p.locator('[data-save-pin]').click()
+      await p.getByText('Pin set · Adjust on map').waitFor()
     }
     await p.evaluate(()=>{
       const data=JSON.parse(localStorage.getItem('hepaura.v1'))
@@ -92,7 +112,8 @@ try{
       assert.equal(await p.locator('[data-distance]').innerText(),'2.2 km')
       assert.ok(await p.evaluate(()=>window.tracking))
       await tap('expand-route')
-      await p.locator('#trip-map .worker-dot').waitFor()
+      await p.frameLocator('#trip-map .street-map').locator('.worker-dot').waitFor()
+      assert.equal(routes,1)
       const target=new URL(await p.locator('.maps-link').getAttribute('href'))
       assert.equal(target.hostname,'www.google.com')
       assert.equal(target.searchParams.get('destination'),'10,76')

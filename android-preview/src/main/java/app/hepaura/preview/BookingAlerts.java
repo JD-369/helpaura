@@ -16,6 +16,7 @@ final class BookingAlerts {
     private static final String UPDATES = "booking_updates";
     private static final String CALLS = "incoming_calls";
     static final String INBOX = "app.hepaura.preview.INBOX";
+    private final String bridgeToken;
     private final Activity activity;
     private final WebView web;
     private final String page;
@@ -23,7 +24,8 @@ final class BookingAlerts {
     private volatile String destination = "";
     private final AtomicBoolean inbox = new AtomicBoolean();
 
-    BookingAlerts(Activity activity, WebView web, String page) {
+    BookingAlerts(Activity activity, WebView web, String page, String bridgeToken) {
+        this.bridgeToken = bridgeToken;
         this.activity = activity;
         this.web = web;
         this.page = page;
@@ -49,15 +51,29 @@ final class BookingAlerts {
         }
     }
 
-    @JavascriptInterface public String destination() { return destination; }
-    @JavascriptInterface public String subscription() { return BookingPush.subscription(activity); }
-    @JavascriptInterface public void unbind() { BookingPush.unbind(activity); }
-    @JavascriptInterface public boolean pending() { return inbox.getAndSet(false); }
-    @JavascriptInterface public boolean allowed() {
+    @JavascriptInterface public String destination(String tokenId) {
+        if (!bridgeToken.equals(tokenId)) return "";
+        return destination;
+    }
+    @JavascriptInterface public String subscription(String tokenId) {
+        if (!bridgeToken.equals(tokenId)) return "";
+        return BookingPush.subscription(activity);
+    }
+    @JavascriptInterface public void unbind(String tokenId) {
+        if (!bridgeToken.equals(tokenId)) return;
+        BookingPush.unbind(activity);
+    }
+    @JavascriptInterface public boolean pending(String tokenId) {
+        if (!bridgeToken.equals(tokenId)) return false;
+        return inbox.getAndSet(false);
+    }
+    @JavascriptInterface public boolean allowed(String token) { return bridgeToken.equals(token) && allowed(); }
+    private boolean allowed() {
         return manager.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 33 ||
             activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
     }
-    @JavascriptInterface public void enable() {
+    @JavascriptInterface public void enable(String tokenId) {
+        if (!bridgeToken.equals(tokenId)) return;
         if (!com.google.firebase.FirebaseApp.getApps(activity).isEmpty()) {
             com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnSuccessListener(
                 token -> BookingPush.remember(activity.getApplicationContext(), token));
@@ -72,9 +88,14 @@ final class BookingAlerts {
             }
         });
     }
-    @JavascriptInterface public void clear() { manager.cancelAll(); }
-    @JavascriptInterface public void stopRing() { manager.cancel(CALLS, 1); }
-    @JavascriptInterface public void show(String key, String title, String body, boolean ring) {
+    @JavascriptInterface public void clear(String tokenId) {
+        if (!bridgeToken.equals(tokenId)) return;
+        manager.cancelAll();
+    }
+    @JavascriptInterface public void stopRing(String token) { if (bridgeToken.equals(token)) stopRing(); }
+    void stopRing() { manager.cancel(CALLS, 1); }
+    @JavascriptInterface public void show(String tokenId, String key, String title, String body, boolean ring) {
+        if (!bridgeToken.equals(tokenId)) return;
         if (key == null || title == null || body == null || !allowed()) return;
         activity.runOnUiThread(() -> {
             if (activity.isDestroyed() || !page.equals(web.getUrl()) || !allowed()) return;

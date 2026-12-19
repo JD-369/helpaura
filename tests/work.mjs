@@ -1,3 +1,4 @@
+import {mapFixture,testRoad} from './google-maps.mjs'
 import {saveAddress} from './address.mjs'
 import {finishJob} from './journey.mjs'
 import {registerProvider} from './registration.mjs'
@@ -229,11 +230,14 @@ async function open(role,n){
     const req=route.request()
     if(req.url()==='https://test.invalid/')return route.fulfill({body:html,contentType:'text/html'})
     const headers={'access-control-allow-origin':'*','access-control-allow-headers':'apikey,content-type,authorization','access-control-allow-methods':'POST,OPTIONS'}
-    if(req.url().startsWith('https://tile.openstreetmap.org/'))return route.fulfill({contentType:'image/png',body:readFileSync('android-preview/src/main/res/drawable-nodpi/launcher.png')})
-    if(req.url().startsWith('https://routing.openstreetmap.de/')){
+    if(req.url()==='https://routes.googleapis.com/directions/v2:computeRoutes'){
+      const {origin,destination,travelMode}=req.postDataJSON()
+      assert.equal(travelMode,'DRIVE')
+      assert.deepEqual(origin.location.latLng,{latitude:9.98,longitude:76})
+      assert.deepEqual(destination.location.latLng,{latitude:10,longitude:76})
       assert.equal(role,'provider')
       await page.evaluate(()=>window.routeCalls++)
-      return route.fulfill({headers,json:{routes:[{geometry:{coordinates:[[76,9.98],[76,9.99],[76,10]]},legs:[{annotation:{distance:[1000,1000],duration:[180,180]}}]}]}})
+      return route.fulfill({headers,json:testRoad()})
     }
     if(req.method()==='OPTIONS')return route.fulfill({status:204,headers})
     if(offline){
@@ -254,6 +258,7 @@ async function open(role,n){
       return route.fulfill({headers,json:rpc(n,p_role,p_action,p_payload,p_revision)})
     }catch(e){errors.push(String(e.stderr||e));return route.fulfill({headers,status:400,json:{}})}
   })
+  await mapFixture(page)
   await page.goto('https://test.invalid/')
   await click(page,'step:2');await click(page,'role:'+role);await click(page,'google')
   await page.waitForFunction(()=>window.challengeSent)

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Google Maps</title>
+<style>
+html,body,#map{margin:0;height:100%;width:100%}
+.marker{position:absolute;display:grid;place-items:center;background:#1e3a8a;color:white;width:30px;height:30px;border:2px solid white;border-radius:50%;box-shadow:0 2px 7px #0f172a40;transform:translate(-50%,-50%)}
+.worker-dot{background:#2563eb}
+</style>
+</head>
+<body><div id="map"></div>
+<script>
+'use strict'
+// Served on a separate origin. The parent passes only map geometry and the
+// public Maps client key. No account, booking or sign-in data is available.
+let channel
+function send(event){channel?.postMessage(event)}
+function failed(){send({type:'failed'})}
+window.gm_authFailure=failed
+const coord=p=>({lat:p.lat,lng:p.lon})
+function start(config){
+  const maps=google.maps
+  const map=new maps.Map(document.getElementById('map'),{
+    center:coord(config.center),zoom:config.zoom,minZoom:3,maxZoom:20,
+    clickableIcons:false,disableDefaultUI:true,zoomControl:true,gestureHandling:'greedy',
+    keyboardShortcuts:true,mapTypeId:'roadmap'
+  })
+  class Marker extends maps.OverlayView {
+    constructor(point,worker){
+      super()
+      this.point=point
+      this.el=document.createElement('div')
+      this.el.className='marker '+(worker?'worker-dot':'work-site')
+      this.el.title=worker?'You':'Work location'
+      const shape=worker?'<path d="M3 11l3-6h12l3 6v7H3zm0 0h18M6 14h2m8 0h2M5 18v2m14-2v2"/>':'<path d="M3 11l9-8 9 8v10h-7v-7h-4v7H3z"/>'
+      this.el.innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2">'+shape+'</svg>'
+      this.setMap(map)
+    }
+    onAdd(){this.getPanes().markerLayer.append(this.el)}
+    draw(){
+      const xy=this.getProjection()?.fromLatLngToDivPixel(new maps.LatLng(coord(this.point)))
+      if(xy){this.el.style.left=xy.x+'px';this.el.style.top=xy.y+'px'}
+    }
+    onRemove(){this.el.remove()}
+  }
+  if(config.pick){
+    const report=()=>{
+      const c=map.getCenter()
+      send({type:'position',pin:{lat:c.lat(),lon:c.lng()},zoom:map.getZoom()})
+    }
+    map.addListener('dragstart',()=>send({type:'drag'}))
+    map.addListener('idle',report)
+    map.addListener('click',e=>{
+      if(!e.latLng)return
+      send({type:'tap',pin:{lat:e.latLng.lat(),lon:e.latLng.lng()}})
+    })
+  }else new Marker(config.center,false)
+  let worker,line,path=[]
+  channel.onmessage=({data})=>{
+    if(data.type==='move'){
+      map.setOptions({center:coord(data.pin),zoom:17})
+      return
+    }
+    if(data.type!=='trip')return
+    if(data.point){
+      if(!worker)worker=new Marker(data.point,true)
+      else{worker.point=data.point;worker.draw()}
+    }
+    if(data.path!==undefined){
+      path=data.path.map(coord)
+      line?.setMap(null)
+      if(path.length)line=new maps.Polyline({map,path,strokeColor:'#2563eb',strokeWeight:5,strokeOpacity:.94})
+    }
+    if(data.fit&&worker){
+      const bounds=new maps.LatLngBounds()
+      bounds.extend(coord(config.center))
+      bounds.extend(coord(worker.point))
+      for(const p of path)bounds.extend(p)
+      map.fitBounds(bounds,38)
+    }
+  }
+  send({type:'loaded'})
+}
+window.addEventListener('message',function connect(event){
+  if(event.source!==parent||!event.ports[0]||channel||event.data?.type!=='init')return
+  channel=event.ports[0]
+  const config=event.data
+  window.initMap=()=>{try{start(config)}catch{failed()}}
+  const loader=document.createElement('script')
+  loader.async=true
+  loader.onerror=failed
+  loader.src='https://maps.googleapis.com/maps/api/js?loading=async&v=quarterly&callback=initMap&key='+encodeURIComponent(config.key)
+  document.head.append(loader)
+})
+</script></body></html>
